@@ -1,0 +1,16 @@
+APPLICATIONICONNAME ID 1000 "Omarchy"
+VERSION "0.1"
+ICON "icon.bmp"
+SMALLICON "small.bmp"
+ALERT ID 1000 WARNING
+BEGIN
+ TITLE "Palm T3 Omarchy"
+ MESSAGE "Booting Linux ERASES Palm OS apps and data in RAM. You will need to reset and restore from backup. Have you backed up this T3?"
+ BUTTONS "Cancel" "Boot Linux"
+END
+ALERT ID 1001 ERROR
+BEGIN
+ TITLE "Cannot boot Linux"
+ MESSAGE "^1"
+ BUTTONS "OK"
+END

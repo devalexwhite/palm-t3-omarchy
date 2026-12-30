@@ -4,7 +4,7 @@ import struct
 b = Path('build')
 boot = b/'sd/PalmT3Omarchy/boot'
 kernel = (boot/'zImage').read_bytes()
-rd = (boot/'initramfs.gz').read_bytes()
+rd = (b/'test.gz').read_bytes()
 args = b'console=tty0 console=ttyS3,115200n8 loglevel=7 rdinit=/init t3emu=1\0'
 def tag(kind, body):
     body += b'\0'*(-len(body)%4)

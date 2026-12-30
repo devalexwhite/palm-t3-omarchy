@@ -1,0 +1,99 @@
+--- a/arm/arm.c
++++ b/arm/arm.c
+@@ -59,7 +59,7 @@
+ 
+ 	switch (func) {
+ 	case ARM_read_cp:
+-		ret = read_cp(pop_uint32(stack), pop_uint32(stack));
++		{ UInt32 cp = pop_uint32(stack); ret = read_cp(cp, pop_uint32(stack)); }
+ 		break;
+ 
+ 	case ARM_fb_test:
+@@ -67,10 +67,15 @@
+ 		break;
+ 	case ARM_boot_linux:
+ 
+-		ret = boot_linux(g, (void*)pop_uint32(stack), 
+-				 pop_uint32(stack), (void*)pop_uint32(stack),
+-				 pop_uint32(stack), (char*)pop_uint32(stack));
+-		break;
++		{
++            void *kernel = (void *)pop_uint32(stack);
++            UInt32 bytes = pop_uint32(stack);
++            void *initrd = (void *)pop_uint32(stack);
++            UInt32 rdbytes = pop_uint32(stack);
++            char *args = (char *)pop_uint32(stack);
++            ret = boot_linux(g, kernel, bytes, initrd, rdbytes, args);
++        }
++        break;
+ 	case 4:
+ 		ret = foobar();
+ 		break;
+--- a/arm/boot.c
++++ b/arm/boot.c
+@@ -78,6 +78,25 @@
+ }
+ #endif
+ 
++/* Cocoboot copies the initrd after turning off address translation and
++ * executes the zImage in place. Reject holes, wrap and destination aliasing. */
++static int linear(ArmGlobals *g, void *ptr, UInt32 len)
++{
++    UInt32 v = (UInt32)ptr, base = virt_to_phys(g, v), offset;
++    if (!len || len > 0x800000 || (base & 3) || base < 0xa0008000 ||
++        base > 0xa4000000 - len || v > 0xffffffff - len)
++        return 0;
++    for (offset = 4096 - (v & 4095); offset < len; offset += 4096)
++        if (virt_to_phys(g, v + offset) != base + offset)
++            return 0;
++    return 1;
++}
++
++static int clashes(UInt32 addr, UInt32 len, UInt32 rdbytes)
++{
++    return addr < 0xa1500000 + rdbytes && addr + len > 0xa1500000;
++}
++
+ UInt32 boot_linux(ArmGlobals *g, void *kernel, UInt32 kernel_size,
+ 		  void *initrd, UInt32 initrd_size, char *cmdline)
+ {
+@@ -90,11 +109,10 @@
+ 		return 0xc0ffee;
+ 	}
+ 
+-	/* Disable memory protection (page table is read-only
+-	 * on Treos and Centro) */
+-	asm volatile ("mcr p15, 0, %0, c3, c3, 0" : : "r"(0xffffffff) );
+-	
+-	UInt32 initrd_offset;
++    UInt32 initrd_offset;
++    UInt32 rounded = (initrd_size + 3) & ~3U;
++    if (!initrd || !linear(g, kernel, kernel_size) || !linear(g, initrd, rounded))
++        return 0xbad100;
+ 
+ 	/* We do this before tinkering with hardware, it's safer */
+ 	elf = test_elf((UInt32 *)kernel);
+@@ -109,7 +127,7 @@
+ 		initrd = (void *)virt_to_phys(g, (UInt32) initrd);
+ 	pg = (void *)virt_to_phys(g, (UInt32) g);
+ 
+-	if(!kernel | !cmdline | !pg) { 
++	if(!kernel || !cmdline || !pg || !initrd) { 
+ 		return 0xbadc01a;
+ 	}
+ 
+@@ -127,6 +145,14 @@
+ 
+ 	if(!pphys_jump) return 0xbadc01a3; /* running out of creative errors */
+ 
++    if (clashes((UInt32)kernel, kernel_size, rounded) ||
++        clashes((UInt32)initrd, rounded, rounded) ||
++        clashes((UInt32)pg, sizeof(*pg), rounded) ||
++        clashes((UInt32)pstack - 4096, 8192, rounded) ||
++        clashes((UInt32)pphys_jump - 8192, 16384, rounded))
++        return 0xbad101;
++    asm volatile ("mcr p15, 0, %0, c3, c3, 0" : : "r"(0xffffffff));
++
+ 	/* From here on, if we're interrupted, PalmOS will hang us! 
+ 	 * Lock the door! What it won't know, won't hurt it.
+ 	 */

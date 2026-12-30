@@ -96,3 +96,94 @@
  		fixadc=1;
  	}	
  
+--- a/drivers/i2c/chips/tps65010.c
++++ b/drivers/i2c/chips/tps65010.c
+@@ -1210,6 +1210,8 @@
+ 
+ 	printk(KERN_INFO "%s: version %s\n", DRIVER_NAME, DRIVER_VERSION);
+ 
++    /* uARM lacks the T3 PMIC transactions needed by the SD slot. */
++    if (strstr(saved_command_line, "t3emu=1")) return -ENODEV;
+ 	/* some boards have startup glitches */
+ 	while (tries--) {
+ 		status = i2c_add_driver(&tps65010_driver);
+--- a/drivers/mmc/wbsd-palmtt3.c
++++ b/drivers/mmc/wbsd-palmtt3.c
+@@ -1697,6 +1697,7 @@
+ {
+ 	int result;
+ 
++    if (strstr(saved_command_line, "t3emu=1")) return -ENODEV;
+ 	printk(KERN_INFO DRIVER_NAME
+ 		": W86L488Y Palm T|T3 SD/MMC card interface driver, "
+ 		DRIVER_VERSION "\n");
+--- a/scripts/mkcompile_h
++++ b/scripts/mkcompile_h
+@@ -30,7 +30,7 @@
+ CONFIG_FLAGS=""
+ if [ -n "$SMP" ] ; then CONFIG_FLAGS="SMP"; fi
+ if [ -n "$PREEMPT" ] ; then CONFIG_FLAGS="$CONFIG_FLAGS PREEMPT"; fi
+-UTS_VERSION="$UTS_VERSION $CONFIG_FLAGS `LC_ALL=C LANG=C date`"
++UTS_VERSION="$UTS_VERSION $CONFIG_FLAGS `LC_ALL=C LANG=C date -u -d @$SOURCE_DATE_EPOCH`"
+ 
+ # Truncate to maximum length
+ 
+@@ -46,13 +46,13 @@
+ 
+   echo \#define UTS_VERSION \"`echo $UTS_VERSION | $UTS_TRUNCATE`\"
+ 
+-  echo \#define LINUX_COMPILE_TIME \"`LC_ALL=C LANG=C date +%T`\"
+-  echo \#define LINUX_COMPILE_BY \"`whoami`\"
+-  echo \#define LINUX_COMPILE_HOST \"`hostname | $UTS_TRUNCATE`\"
++  echo \#define LINUX_COMPILE_TIME \"`LC_ALL=C LANG=C date -u -d @$SOURCE_DATE_EPOCH +%T`\"
++  echo \#define LINUX_COMPILE_BY \"palm\"
++  echo \#define LINUX_COMPILE_HOST \"omarchy\"
+ 
+-  if [ -x /bin/dnsdomainname ]; then
++  if false; then
+     echo \#define LINUX_COMPILE_DOMAIN \"`dnsdomainname | $UTS_TRUNCATE`\"
+-  elif [ -x /bin/domainname ]; then
++  elif false; then
+     echo \#define LINUX_COMPILE_DOMAIN \"`domainname | $UTS_TRUNCATE`\"
+   else
+     echo \#define LINUX_COMPILE_DOMAIN
+--- a/drivers/mmc/wbsd-palmtt3.c
++++ b/drivers/mmc/wbsd-palmtt3.c
+@@ -902,7 +902,6 @@
+ 	{
+ 		cmd->error = MMC_ERR_TIMEOUT;
+ 		wbsd_request_end(mrq);
+-		spin_unlock(&host->lock);
+ 		goto done;
+ 	}
+ 
+--- a/arch/arm/mach-pxa/palmtt3/palmtt3.c
++++ b/arch/arm/mach-pxa/palmtt3/palmtt3.c
+@@ -88,7 +88,7 @@
+         .right_margin           = 8,
+         .upper_margin           = 3,
+         .lower_margin           = 6,
+-        .sync                   = FB_SYNC_HOR_HIGH_ACT|FB_SYNC_VERT_HIGH_ACT,
++        .sync = 0, /* active low, as programmed by PalmTT3 */
+     },
+ 
+     {
+@@ -104,15 +104,15 @@
+         .right_margin           = 3,
+         .upper_margin           = 8,
+         .lower_margin           = 7,
+-        .sync                   = FB_SYNC_HOR_HIGH_ACT|FB_SYNC_VERT_HIGH_ACT,
++        .sync = 0, /* active low, as programmed by PalmTT3 */
+     }
+ };
+ 
+ static struct pxafb_mach_info palmtt3_lcd_screen = {
+ 	.modes			= palmtt3_lcd_modes,
+ 	.num_modes		= ARRAY_SIZE(palmtt3_lcd_modes),
+-	.lccr0 			= PALMTT3_INIT_LCD_LCCR0,
+-	.lccr3 			= PALMTT3_INIT_LCD_LCCR3,
++	.lccr0 			= LCCR0_Color | LCCR0_Sngl | LCCR0_Act,
++	.lccr3 			= LCCR3_PixClkDiv(2) | LCCR3_PixFlEdg | LCCR3_OutEnH,
+ 	.pxafb_backlight_power	= NULL,
+ 	.pxafb_lcd_power 	= &palmtt3_pxafb_lcd_power,
+ };

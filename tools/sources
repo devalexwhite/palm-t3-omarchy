@@ -11,3 +11,4 @@ squash.tar.gz https://codeload.github.com/plougher/squashfs-tools/tar.gz/refs/ta
 prc.deb https://github.com/jichu4n/prc-tools-remix/releases/download/v2.3.6/prc-tools-remix_2.3.6.bookworm_amd64.deb
 pilrc.deb https://github.com/jichu4n/pilrc/releases/download/2.3.91/pilrc_3.2.91.bookworm_amd64.deb
 sdk.tar.gz https://codeload.github.com/jichu4n/palm-os-sdk/tar.gz/1fa22066ca0f8b74949c14dd1d626294145d1c09
+mtools.deb https://deb.debian.org/debian/pool/main/m/mtools/mtools_4.0.48-1_amd64.deb

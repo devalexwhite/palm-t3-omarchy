@@ -1,0 +1,8 @@
+Quick keys
+
+Voice    Menu
++ D-pad  Focus
++ Select New shell
++ Tasks  Full screen
+
+Tap here to type.

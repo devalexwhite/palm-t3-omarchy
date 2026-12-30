@@ -23,9 +23,8 @@ nod /dev/ttygs0 600 0 0 c 127 0
 nod /dev/ttyS3 600 0 0 c 4 67
 nod /dev/ptmx 666 0 0 c 5 2
 nod /dev/fb0 600 0 0 c 29 0
-nod /dev/mmcblk0 600 0 0 b 179 0
-nod /dev/mmcblk0p1 600 0 0 b 179 1
 nod /dev/loop0 600 0 0 b 7 0
+nod /dev/loop1 600 0 0 b 7 1
 NODES
     for i in {0..5}; do echo nod /dev/input/event$i 600 0 0 c 13 $((64+i)); done
 } > "$B/cpio.list"

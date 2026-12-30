@@ -16,4 +16,5 @@ for cfg in MACH_T3XSCALE FB_PXA USB_G_SERIAL MMC_WBSD_PALMTT3 VFAT_FS SQUASHFS T
     grep -qx "CONFIG_$cfg=y" .config || { echo "Missing $cfg"; exit 1; }
 done
 ! grep -Eq '^CONFIG_(PM|MTD|NET)=[ym]' .config || exit 1
+echo 0 > .version
 make -j12 HOSTCC='gcc -std=gnu89 -fcommon' zImage > "$B/kernel.log" 2>&1

@@ -16,10 +16,14 @@ usb_logs() {
         fi
     done
 }
-usb_logs 2>/dev/null &
+case "$(cat /proc/cmdline)" in
+    *t3emu=1*) ;;
+    *) usb_logs 2>/dev/null & ;;
+esac
 recovery() {
     echo "T3 recovery: $*"
     echo "RAM only. Use the menu to restart."
+    export HOME=/home T3_RECOVERY=1
     cd /home
     while :; do
         if [ -x /bin/recovery-ui ]; then /bin/recovery-ui; fi
@@ -28,14 +32,25 @@ recovery() {
     done
 }
 case "$(cat /proc/cmdline)" in
-    *t3emu=1*) recovery 'emulator, SD controller unavailable' ;;
+    *t3emu=1*)
+        mount -t vfat -o loop,sync /test.img /sd || recovery 'Test card unavailable'
+        ;;
+    *)
+        # This kernel allocates the MMC block major dynamically.
+        while read major name; do
+            [ "$name" = mmc ] || continue
+            mknod /dev/mmcblk0 b "$major" 0
+            mknod /dev/mmcblk0p1 b "$major" 1
+            break
+        done < /proc/devices
+        echo "Mounting PalmT3Omarchy..."
+        for i in 1 2 3 4 5; do
+            mount -t vfat -o noexec,nosuid,nodev,sync /dev/mmcblk0p1 /sd 2>/dev/null && break
+            mount -t vfat -o noexec,nosuid,nodev,sync /dev/mmcblk0 /sd 2>/dev/null && break
+            sleep 1
+        done
+        ;;
 esac
-echo "Mounting PalmT3Omarchy..."
-for i in 1 2 3 4 5; do
-    mount -t vfat -o noexec,nosuid,nodev,sync /dev/mmcblk0p1 /sd 2>/dev/null && break
-    mount -t vfat -o noexec,nosuid,nodev,sync /dev/mmcblk0 /sd 2>/dev/null && break
-    sleep 1
-done
 base=/sd/PalmT3Omarchy
 cd "$base" || recovery 'SD folder unavailable'
 sha256sum -c boot/manifest.txt || recovery 'SD package damaged'
