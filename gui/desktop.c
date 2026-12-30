@@ -904,12 +904,14 @@ static void events(int fd) {
       else
         key(c, v);
     } else if (ev[i].type == EV_ABS) {
-      if (c == ABS_X)
+      if (c == ABS_X && v)
         rx = v;
-      if (c == ABS_Y)
+      if (c == ABS_Y && v)
         ry = v;
     } else if (ev[i].type == EV_SYN) {
-      if (down && !pressed) {
+      // The TSC2101 can briefly report coordinates from different scans.
+      // Commit once on release using the last nonzero pair.
+      if (!down && pressed && rx && ry) {
         int x = (rx - cal[0]) * 319 / (cal[1] - cal[0]),
             y = (ry - cal[2]) * 479 / (cal[3] - cal[2]);
         tap(clamp(x, 319), clamp(y, height - 1), rx, ry);

@@ -96,27 +96,6 @@
  		fixadc=1;
  	}	
  
---- a/drivers/i2c/chips/tps65010.c
-+++ b/drivers/i2c/chips/tps65010.c
-@@ -1210,6 +1210,8 @@
- 
- 	printk(KERN_INFO "%s: version %s\n", DRIVER_NAME, DRIVER_VERSION);
- 
-+    /* uARM lacks the T3 PMIC transactions needed by the SD slot. */
-+    if (strstr(saved_command_line, "t3emu=1")) return -ENODEV;
- 	/* some boards have startup glitches */
- 	while (tries--) {
- 		status = i2c_add_driver(&tps65010_driver);
---- a/drivers/mmc/wbsd-palmtt3.c
-+++ b/drivers/mmc/wbsd-palmtt3.c
-@@ -1697,6 +1697,7 @@
- {
- 	int result;
- 
-+    if (strstr(saved_command_line, "t3emu=1")) return -ENODEV;
- 	printk(KERN_INFO DRIVER_NAME
- 		": W86L488Y Palm T|T3 SD/MMC card interface driver, "
- 		DRIVER_VERSION "\n");
 --- a/scripts/mkcompile_h
 +++ b/scripts/mkcompile_h
 @@ -30,7 +30,7 @@
@@ -175,3 +154,9 @@
  		mod_timer(&(devdata->ts_timer), jiffies + HZ / 100);
  	} else if (devdata->pendown > 0 && devdata->pendown < 3) {
  		/* if touchscreen was touched short time ago and it's possible that it's only surface indirectness */
+--- a/drivers/mmc/wbsd-palmtt3.c
++++ b/drivers/mmc/wbsd-palmtt3.c
+@@ -1023 +1023,2 @@
+-	gpd = RREADW(WBR_GPD) & 0x0002;
++	/* GPD is the high byte of the aligned GPIO register. */
++	gpd = (RREADW(WBR_GPC) >> 8) & 0x0002;

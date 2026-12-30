@@ -1,0 +1,276 @@
+--- a/socPXA.c
++++ b/socPXA.c
+@@ -165,6 +165,13 @@
+ 	if (!ramBuffer)
+ 		ERR("cannot alloc RAM space\n");
+ 	
++    if (getenv("T3_RAM")) {
++        FILE *f = fopen(getenv("T3_RAM"), "rb");
++        if (!f || fread(ramBuffer, 1, deviceGetRamSize(), f) != deviceGetRamSize()) abort();
++        fclose(f);
++        cpuSetReg(soc->cpu, 0, 0); cpuSetReg(soc->cpu, 1, 0xa2c00000);
++        cpuSetReg(soc->cpu, 13, 0xa2e00000); cpuSetReg(soc->cpu, 15, 0xa2800000);
++    }
+ 	soc->ram = ramInit(soc->mem, RAM_BASE, deviceGetRamSize(), ramBuffer);
+ 	if (!soc->ram)
+ 		ERR("Cannot init RAM");
+@@ -388,6 +395,15 @@
+ 	sp.uarts[3] = soc->btUart;
+ 	
+ 	soc->dev = deviceSetup(&sp, soc->kp, soc->vSD, nandFile);
++// Palm OS normally leaves SSP1 in 16-bit mode, chip select inactive,
++// and the permanent ground row of the keyboard matrix driven low.
++if (getenv("T3_RAM")) {
++    uint32_t cs = 1u << 24, row = 2, word = 15;
++    memAccess(soc->mem, 0x40e0000c, 4, 1, &cs);
++    memAccess(soc->mem, 0x40e00018, 4, 1, &cs);
++    memAccess(soc->mem, 0x40e00010, 4, 1, &row);
++    memAccess(soc->mem, 0x41000000, 4, 1, &word);
++}
+ 	if (!soc->dev)
+ 		ERR("Cannot init device\n");
+ 	
+@@ -475,6 +491,23 @@
+ 		}
+ 		
+ 		devicePeriodic(soc->dev, cycles);
++// Test-only bridge at the emulated hardware boundary. No Linux shortcuts.
++if (!(cycles & 0xfffff) && getenv("T3_INPUT")) {
++    const char *input = getenv("T3_INPUT");
++    FILE *fp = fopen(input, "r");
++    if (fp) {
++        int a, b;
++        char kind;
++        if (fscanf(fp, "%c %d %d", &kind, &a, &b) == 3) {
++            if (kind == 'p') deviceTouch(soc->dev, a, b);
++            if (kind == 's') socGpioSetState(soc->gpio, 3, a);
++            if (kind == 'k') keypadSdlKeyEvt(soc->kp, a, b);
++            if (kind == 'q') exit(0);
++        }
++        fclose(fp);
++        remove(input);
++    }
++}
+ 	
+ 		if (!(cycles & 0x0001FFFUL))
+ 			pxaLcdFrame(soc->lcd);
+--- a/pxa_I2C.c
++++ b/pxa_I2C.c
+@@ -108,6 +108,10 @@
+ 	
+ 	//irq masking & nonactionable bits update
+ 	i2c->icr = val;
++    if (val & 0x4000) { /* ICR_UR */
++        socI2cPrvAction(i2c, i2cStop, 0);
++        i2c->isr = i2c->waitForAddr = i2c->latentBusy = 0;
++    }
+ 	
+ 	if (!(val & 0x40))
+ 		return;
+@@ -184,7 +188,7 @@
+ 	if (write)
+ 		val = *(uint32_t*)buf;
+ 	
+-	if (write && i2c->latentBusy) {
++	if (i2c->latentBusy) {
+ 		i2c->isr &=~ 4;
+ 		i2c->latentBusy = 0;
+ 	}
+--- a/pxa_GPIO.c
++++ b/pxa_GPIO.c
+@@ -48,6 +48,7 @@
+ 	val = gpio->dirs[which];
+ 	newVal = (gpio->latches[which] & val) | (gpio->inputs[which] & (~val)); 
+ 	
++    gpio->levels[which] = newVal;
+ 	//process change notifs
+ 	t = newVal ^ oldVal;
+ 	while (t) {
+@@ -87,7 +88,6 @@
+ 	}
+ 	*/
+ 	
+-	gpio->levels[which] = newVal;
+ 	
+ 	if (newVal != oldVal) {
+ 		uint32_t wentHi = newVal &~ oldVal;
+--- a/pxa255_UDC.c
++++ b/pxa255_UDC.c
+@@ -66,6 +66,7 @@
+ 			break;
+ 		
+ 		//other regs, TODO
++        case 0x02 ... 0x13: case 0x16 ... 0x19: val = 0; break; /* disconnected, no endpoint events */
+ 		
+ 		default:
+ 			return false;
+--- a/pxa_LCD.c
++++ b/pxa_LCD.c
+@@ -339,6 +339,7 @@
+ 		dst = NULL;
+ 		SDL_BlitSurface(mScreen, NULL, SDL_GetWindowSurface(mWindow), NULL);
+ 		SDL_UpdateWindowSurface(mWindow);
++        if (getenv("T3_BMP")) SDL_SaveBMP(mScreen,getenv("T3_BMP"));
+ 	}
+ }
+ 
+@@ -475,7 +476,7 @@
+ 				else{
+ 					
+ 					lcd->frameNum++;
+-					if (!(lcd->frameNum & 63))
++					if (!(lcd->frameNum & 7))
+ 						pxaLcdPrvScreenDataDma(lcd, lcd->fsadr[0], len);
+ 				}
+ 				
+--- a/sspdev_TSC210x.c
++++ b/sspdev_TSC210x.c
+@@ -552,6 +552,7 @@
+ 			while(1);
+ 		}
+ 		
++        if (!tsc->pgNo) ++tsc->addr; /* T3 burst */
+ 		return ret;
+ 	}
+ 	else {
+--- a/mmiodev_W86L488.c
++++ b/mmiodev_W86L488.c
+@@ -77,6 +77,9 @@
+ 	
+ 	//resp stuff
+ 	uint16_t resp[9];
++    uint8_t block[512];
++    unsigned pos, left, length;
++    bool writing;
+ 
+ 	//GPIOS: inputs are INVERTED, outputs aren't!!!
+ 	uint8_t gpiosInput;		//as provided in (NOT INVERTED)
+@@ -253,7 +256,7 @@
+ 		[IREG_NO_TEST] = "TEST",
+ 		[IREG_NO_ID_CODE] = "ID CODE",
+ 	};
+-	fprintf(stderr, "WL %c i[%02x %10s] == 0x%04lx\n", (char)(write ? 'W' : 'R'), wl->indAddr, strIndirect[wl->indAddr], (unsigned long)val);
++	//fprintf(stderr, "WL %c i[%02x %10s] == 0x%04lx\n", (char)(write ? 'W' : 'R'), wl->indAddr, strIndirect[wl->indAddr], (unsigned long)val);
+ 	
+ 	if (!write)
+ 		*buf = val;
+@@ -264,7 +267,7 @@
+ static void w86l488PrvExecCmd(struct W86L488 *wl, uint8_t cmd, uint32_t param)
+ {
+ 	enum SdReplyType ret;
+-	uint8_t reply[17];
++	uint8_t reply[18] = {0};
+ 	
+ 	fprintf(stderr, "cmd %u (0x%08lx)\n", cmd, (unsigned long)param);
+ 	
+@@ -298,6 +301,25 @@
+ 	}
+ 	
+ 	
++
++    // Present the SD wire reply to the host as big-endian 16-bit FIFO words.
++    for (unsigned i=0; i<9; i++)
++        wl->resp[i] = (reply[2*i] << 8) | reply[2*i+1];
++    wl->ints |= (ret == SdReplyNone && cmd != 0 && cmd != 7) ? 0x0100 : 0x8000;
++    wl->pos = wl->left = 0;
++    wl->sta |= 0x0800;
++    wl->bufSvcLen = 0;
++    if (ret != SdReplyNone && (cmd == 17 || cmd == 18 || cmd == 51 ||
++                               cmd == 24 || cmd == 25)) {
++        wl->length = wl->mDataFmt & 0xfff;
++        wl->left = wl->mBlockCnt & 0x1ff;
++        wl->writing = cmd == 24 || cmd == 25;
++        if (!wl->length || wl->length > sizeof(wl->block) || (wl->length & 1))
++            abort();
++        if (!wl->writing) wl->sta &= ~0x800;
++        wl->bufSvcLen = 0x1000;
++    }
++    w86l488PrvRecalcInts(wl);
+ }
+ 
+ static bool w86l488PrvCmdW(struct W86L488 *wl, uint16_t val)
+@@ -330,22 +352,40 @@
+ 	return true;
+ }
+ 
++static void w86l488PrvAdvance(struct W86L488 *wl)
++{
++    if (wl->pos == wl->length) {
++        if (wl->writing) {
++            if (vsdDataXferBlockToCard(wl->vsd, wl->block, wl->length) != SdDataOk)
++                abort();
++            wl->ints |= 0x4000;
++        }
++        wl->pos = 0;
++        if (!--wl->left) {
++            wl->sta |= 0x0800;
++            wl->bufSvcLen = 0;
++        }
++    }
++}
++
+ static bool w86l488PrvFifoW(struct W86L488 *wl, uint16_t val)
+ {
+-	(void)wl;
+-	fprintf(stderr, "FIFO W: 0x%04x\n", val);
+-	
+-	return false;
++    if (!wl->left || !wl->writing) return false;
++    wl->block[wl->pos++] = val >> 8;
++    wl->block[wl->pos++] = val;
++    w86l488PrvAdvance(wl);
++    return true;
+ }
+ 
+ static bool w86l488PrvFifoR(struct W86L488 *wl, uint16_t *valP)
+ {
+-	(void)wl;
+-	fprintf(stderr, "FIFO R\n");
+-	
+-	*valP = 0;
+-	
+-	return false;
++    if (!wl->left || wl->writing) return false;
++    if (!wl->pos && vsdDataXferBlockFromCard(wl->vsd, wl->block, wl->length) != SdDataOk)
++        abort();
++    *valP = (wl->block[wl->pos] << 8) | wl->block[wl->pos+1];
++    wl->pos += 2;
++    w86l488PrvAdvance(wl);
++    return true;
+ }
+ 
+ static bool w86l488PrvCtrlW(struct W86L488 *wl, uint16_t val)
+@@ -408,13 +448,13 @@
+ 			if (write)
+ 				ret = w86l488PrvFifoW(wl, val);
+ 			else
+-				ret = w86l488PrvFifoR(wl, (uint16_t*)buf);
++				return w86l488PrvFifoR(wl, (uint16_t*)buf);
+ 			break;
+ 		
+ 		case REG_NO_INT_STAT_CTRL:
+ 		
+ 			if (write) {
+-				wl->ints = val &~ 8;	//CD_IE/Cwr_RSP_IE is special
++				wl->ints = (val & 0xf7) | (wl->ints & ~val & 0xff00);	//CD_IE/Cwr_RSP_IE is special
+ 				if (wl->ctrl & 0x10)	//SIEN set -> Cwr_RSP_IE programmed
+ 					wl->intCwrRspIe = (val >> 3) & 1;
+ 				else					//SIEN clear -> CD_IE programmed
+@@ -490,7 +530,7 @@
+ 		[REG_NO_INDIRECT_ADDR] = "IND ADDR",
+ 		[REG_NO_INDIRECT_DATA] = "IND DATA",
+ 	};
+-	fprintf(stderr, "WL %c d[%02lx %10s] == 0x%04lx\n", (char)(write ? 'W' : 'R'), (unsigned long)pa, strDirect[pa], (unsigned long)val);
++	//fprintf(stderr, "WL %c d[%02lx %10s] == 0x%04lx\n", (char)(write ? 'W' : 'R'), (unsigned long)pa, strDirect[pa], (unsigned long)val);
+ 	
+ 	if (!write)
+ 		*(uint16_t*)buf = val;
+@@ -532,7 +572,7 @@
+ 		wl->gpiosInput &=~ (1 << 0);
+ 	
+ 		//GPIO 1: high when read only
+-		wl->gpiosInput |= 1 << 1;
++		wl->gpiosInput &= ~(1 << 1);
+ 		
+ 		//CD bit
+ 		wl->intCdSta = 1;
