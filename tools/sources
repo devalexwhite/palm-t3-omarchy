@@ -1,0 +1,13 @@
+t3.zip https://palmdb.net/content/files/tools-os/palm-linux/t3.zip
+linux.tar.gz https://codeload.github.com/hackndev/linux-hnd/tar.gz/8f62c3b8a7e7de042846211f387a867f6703f272
+coco.tar.gz https://codeload.github.com/hackndev/cocoboot/tar.gz/4407728a914b1992a7f9c6dd8aaf6e4e41ce5dd2
+uarm.tar.gz https://codeload.github.com/uARM-Palm/uARM/tar.gz/5b881c095eecd2cd96bf3a8f72b714030349e829
+gcc.tar.xz https://mirrors.edge.kernel.org/pub/tools/crosstool/files/bin/x86_64/4.9.4/x86_64-gcc-4.9.4-nolibc-arm-linux-gnueabi.tar.xz
+mpfr.deb https://archive.debian.org/debian/pool/main/m/mpfr4/libmpfr4_3.1.5-1_amd64.deb
+headers.deb https://deb.debian.org/debian/pool/main/l/linux/linux-libc-dev_6.1.176-1_armel.deb
+musl.tar.gz https://musl.libc.org/releases/musl-1.1.24.tar.gz
+busybox.tar.bz2 https://busybox.net/downloads/busybox-1.36.1.tar.bz2
+squash.tar.gz https://codeload.github.com/plougher/squashfs-tools/tar.gz/refs/tags/3.1
+prc.deb https://github.com/jichu4n/prc-tools-remix/releases/download/v2.3.6/prc-tools-remix_2.3.6.bookworm_amd64.deb
+pilrc.deb https://github.com/jichu4n/pilrc/releases/download/2.3.91/pilrc_3.2.91.bookworm_amd64.deb
+sdk.tar.gz https://codeload.github.com/jichu4n/palm-os-sdk/tar.gz/1fa22066ca0f8b74949c14dd1d626294145d1c09

@@ -1,0 +1,10 @@
+ROOT=$(pwd)
+B=$ROOT/build
+S=$B/src
+export PATH="$B/host/gcc-4.9.4-nolibc/arm-linux-gnueabi/bin:$B/host/usr/bin:$B/host/bin:$PATH"
+export LC_ALL=C
+export SOURCE_DATE_EPOCH=1782864000
+CROSS=arm-linux-gnueabi-
+export LD_LIBRARY_PATH="$B/host/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+SDK=$S/sdk/sdk-5r3
+PALM_INC="$(find "$SDK/include" -type d -printf "\055I%p ")-I$B/host/usr/share/prc-tools/include"
