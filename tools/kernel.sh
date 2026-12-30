@@ -1,14 +1,13 @@
 set -eu
 source tools/env.sh
 cd "$S/linux"
-export ARCH=arm CROSS_COMPILE=$CROSS KBUILD_BUILD_USER=palm KBUILD_BUILD_HOST=omarchy
+export KCONFIG_NOTIMESTAMP=1 ARCH=arm CROSS_COMPILE=$CROSS KBUILD_BUILD_USER=palm KBUILD_BUILD_HOST=omarchy
 export KBUILD_BUILD_TIMESTAMP='Wed Jul 1 00:00:00 UTC 2026'
 board=arch/arm/mach-pxa
 if [[ ! -e $board/palmt3.c ]]; then
     patch -p1 < "$ROOT/kernel/t3.patch"
-    mv "$board/palmtt3/palmtt3.c" "$board/palmt3.c"
 fi
-sed -i 's@"../generic.h"@"generic.h"@;s@"palmtt3_bt.h"@"palmtt3/palmtt3_bt.h"@' "$board/palmt3.c"
+cp "$ROOT/kernel/arch/arm/mach-pxa/palmt3.c" "$board/palmt3.c"
 python3 "$ROOT/kernel/configure.py"
 cp .config arch/arm/configs/omarchy_defconfig
 make HOSTCC='gcc -std=gnu89 -fcommon' omarchy_defconfig > "$B/kconfig.log" 2>&1

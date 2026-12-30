@@ -9,7 +9,7 @@ echo "T3: Linux initramfs ready"
 # Keep logs available to a late USB connection without blocking startup.
 usb_logs() {
     while :; do
-        if (exec 3>/dev/ttygs0; echo "Palm T3 Omarchy" >&3 && dmesg >&3); then
+        if (exec 3>/dev/ttygs0; echo "Palm T3 Omarchy" >&3 && cat /tmp/boot.log >&3); then
             sleep 30
         else
             sleep 2
@@ -18,7 +18,7 @@ usb_logs() {
 }
 case "$(cat /proc/cmdline)" in
     *t3emu=1*) ;;
-    *) usb_logs 2>/dev/null & ;;
+    *) dmesg >/tmp/boot.log; usb_logs 2>/dev/null & ;;
 esac
 recovery() {
     echo "T3 recovery: $*"

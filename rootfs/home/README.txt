@@ -6,6 +6,8 @@ or press Voice to open the menu.
 Hold Voice and press
   Direction    Focus a tile
   Select       New terminal
+
+Press an app button
   Calendar     Files
   Contacts     Rotate layout
   Memo         Notes

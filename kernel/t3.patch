@@ -157,33 +157,21 @@
  		goto done;
  	}
  
---- a/arch/arm/mach-pxa/palmtt3/palmtt3.c
-+++ b/arch/arm/mach-pxa/palmtt3/palmtt3.c
-@@ -88,7 +88,7 @@
-         .right_margin           = 8,
-         .upper_margin           = 3,
-         .lower_margin           = 6,
--        .sync                   = FB_SYNC_HOR_HIGH_ACT|FB_SYNC_VERT_HIGH_ACT,
-+        .sync = 0, /* active low, as programmed by PalmTT3 */
-     },
+--- a/drivers/input/touchscreen/tsc2101_ts.c
++++ b/drivers/input/touchscreen/tsc2101_ts.c
+@@ -128,10 +128,13 @@
+ 	spin_lock_irqsave(&tsc2101_ts_driver.tsc->lock, flags);
  
-     {
-@@ -104,15 +104,15 @@
-         .right_margin           = 3,
-         .upper_margin           = 8,
-         .lower_margin           = 7,
--        .sync                   = FB_SYNC_HOR_HIGH_ACT|FB_SYNC_VERT_HIGH_ACT,
-+        .sync = 0, /* active low, as programmed by PalmTT3 */
-     }
- };
- 
- static struct pxafb_mach_info palmtt3_lcd_screen = {
- 	.modes			= palmtt3_lcd_modes,
- 	.num_modes		= ARRAY_SIZE(palmtt3_lcd_modes),
--	.lccr0 			= PALMTT3_INIT_LCD_LCCR0,
--	.lccr3 			= PALMTT3_INIT_LCD_LCCR3,
-+	.lccr0 			= LCCR0_Color | LCCR0_Sngl | LCCR0_Act,
-+	.lccr3 			= LCCR3_PixClkDiv(2) | LCCR3_PixFlEdg | LCCR3_OutEnH,
- 	.pxafb_backlight_power	= NULL,
- 	.pxafb_lcd_power 	= &palmtt3_pxafb_lcd_power,
- };
+ 	if (dev->platform->pendown()) {
+-		/* if touchscreen is just touched */
++		/* PENIRQ can precede a complete XY/Z scan. Discard the first
++         * sample so a new tap cannot reuse the preceding Y or pressure. */
++        int settling = !devdata->pendown;
+ 		devdata->pendown = 1;
+ 		tsc2101_readdata();
+-		tsc2101_ts_report(devdata, ts_data.x, ts_data.y, ts_data.p, /*1*/ !!ts_data.p);
++		if (!settling)
++            tsc2101_ts_report(devdata, ts_data.x, ts_data.y, ts_data.p, !!ts_data.p);
+ 		mod_timer(&(devdata->ts_timer), jiffies + HZ / 100);
+ 	} else if (devdata->pendown > 0 && devdata->pendown < 3) {
+ 		/* if touchscreen was touched short time ago and it's possible that it's only surface indirectness */

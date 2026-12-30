@@ -29,4 +29,5 @@ NODES
     for i in {0..5}; do echo nod /dev/input/event$i 600 0 0 c 13 $((64+i)); done
 } > "$B/cpio.list"
 "$S/linux/usr/gen_init_cpio" "$B/cpio.list" > "$B/initramfs.cpio"
+python3 tools/normalize-cpio.py
 gzip -9nc "$B/initramfs.cpio" > "$BOOT/initramfs.gz"
