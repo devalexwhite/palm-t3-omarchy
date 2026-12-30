@@ -1,0 +1,98 @@
+--- a/Makefile
++++ b/Makefile
+@@ -412,7 +412,7 @@
+ include $(srctree)/arch/$(ARCH)/Makefile
+ export KBUILD_DEFCONFIG
+ 
+-config %config: scripts_basic outputmakefile FORCE
++%config: scripts_basic outputmakefile FORCE
+ 	$(Q)mkdir -p include/linux include/config
+ 	$(Q)$(MAKE) $(build)=scripts/kconfig $@
+ 
+@@ -1438,7 +1438,7 @@
+ 	$(Q)$(MAKE) $(build)=$(build-dir) $(target-dir)$(notdir $@)
+ 
+ # Modules
+-/ %/: prepare scripts FORCE
++%/: prepare scripts FORCE
+ 	$(Q)$(MAKE) KBUILD_MODULES=$(if $(CONFIG_MODULES),1) \
+ 	$(build)=$(build-dir)
+ %.ko: prepare scripts FORCE
+--- a/arch/arm/mach-pxa/Makefile
++++ b/arch/arm/mach-pxa/Makefile
+@@ -49,7 +49,7 @@
+ obj-$(CONFIG_MACH_X50)			+= aximx50/
+ obj-$(CONFIG_MACH_TUNGE2)		+= palmte2/
+ obj-$(CONFIG_MACH_OMAP_PALMTC)		+= ssp.o palmtc/
+-obj-$(CONFIG_MACH_T3XSCALE)		+= ssp.o palmtt3/
++obj-$(CONFIG_MACH_T3XSCALE)		+= ssp.o palmt3.o palmtt3/
+ obj-$(CONFIG_MACH_XSCALE_PALMTT5)	+= palmtt5/
+ obj-$(CONFIG_MACH_XSCALE_PALMTX)	+= palmtx/
+ obj-$(CONFIG_MACH_XSCALE_PALMLD)	+= palmld/
+--- a/arch/arm/mach-pxa/palmtt3/Makefile
++++ b/arch/arm/mach-pxa/palmtt3/Makefile
+@@ -2,7 +2,6 @@
+ # Palm Tungsten|T3 Linux kernel Makefile
+ #
+ 
+-obj-$(CONFIG_MACH_T3XSCALE)		+= palmtt3.o
+ obj-$(CONFIG_PALMTT3_BUTTONS)		+= palmtt3_buttons.o
+ obj-$(CONFIG_PALMTT3_BATTERY)		+= palmtt3_battery.o
+ obj-$(CONFIG_PALMTT3_BLUETOOTH)		+= palmtt3_bt.o
+--- a/arch/arm/mach-pxa/palmtt3/palmtt3_buttons.c
++++ b/arch/arm/mach-pxa/palmtt3/palmtt3_buttons.c
+@@ -84,6 +84,8 @@
+ 
+ u16 key_status;
+ u8 slider;
++static int slider_open;
++module_param(slider_open, int, 0444);
+ 
+ static irqreturn_t palmtt3_btn_handle(int irq, void *dev_id)
+ {
+@@ -105,6 +107,7 @@
+ 		mdelay(1);
+ 		spin_lock_irqsave(&btn_lock, flags);
+ 		slider = !!GET_GPIO(3);
++        slider_open = slider;
+ 		spin_unlock_irqrestore(&btn_lock, flags);
+ 
+ 		input_report_key(buttons_dev, slider ? T3SLIDER_OPEN : T3SLIDER_CLOSE, 1);
+@@ -250,6 +253,7 @@
+ 	input_register_device(buttons_dev);
+ 
+ 	key_status = 0;
++    slider_open = !!GET_GPIO(3);
+ 
+ 	palmtt3_workqueue = create_workqueue("palmtt3btnw");
+ 	INIT_WORK(&palmtt3_irq_task, palmtt3_irq_queuework);
+--- a/drivers/mfd/Kconfig
++++ b/drivers/mfd/Kconfig
+@@ -107,7 +107,7 @@
+ 
+ config SOC_TSC2101
+ 	tristate "Support for TI TSC2101 Touchscreen and Audio Codec"
+-	depends SOUND && SND && SND_PXA2xx_I2SOUND
++	depends MACH_T3XSCALE || (SOUND && SND && SND_PXA2xx_I2SOUND)
+ #	select SND_PXA2xx_I2SOUND
+ 	default m
+ 	help
+--- a/drivers/mfd/tsc2101_meas.c
++++ b/drivers/mfd/tsc2101_meas.c
+@@ -3,6 +3,8 @@
+ 
+ static struct tsc2101_driver tsc2101_meas_driver;
+ static struct tsc2101_meas tsc2101_meas;
++static int battery_mv;
++module_param(battery_mv, int, 0444);
+ 
+ static int tsc2101_meas_suspend(pm_message_t state)
+ {
+@@ -59,6 +61,7 @@
+ 		tsc2101_meas_driver.tsc->platform->send(TSC2101_READ, TSC2101_REG_BAT, &values[0], 1);
+ 		printk(KERN_DEBUG "tsc2101_meas: read battery value: %d\n",values[0]);
+ 		tsc2101_meas.bat=values[0];
++        battery_mv = (values[0] * 6250) / 4096;
+ 		fixadc=1;
+ 	}	
+ 

@@ -1,0 +1,50 @@
+#!/bin/sh
+export PATH=/bin:/system/bin TERM=linux HOME=/home
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /tmp
+hostname palm-t3
+echo "T3: Linux initramfs ready"
+# Keep logs available to a late USB connection without blocking startup.
+usb_logs() {
+    while :; do
+        if (exec 3>/dev/ttygs0; echo "Palm T3 Omarchy" >&3 && dmesg >&3); then
+            sleep 30
+        else
+            sleep 2
+        fi
+    done
+}
+usb_logs 2>/dev/null &
+recovery() {
+    echo "T3 recovery: $*"
+    echo "RAM only. Use the menu to restart."
+    cd /home
+    while :; do
+        if [ -x /bin/recovery-ui ]; then /bin/recovery-ui; fi
+        setsid cttyhack sh
+        sleep 1
+    done
+}
+case "$(cat /proc/cmdline)" in
+    *t3emu=1*) recovery 'emulator, SD controller unavailable' ;;
+esac
+echo "Mounting PalmT3Omarchy..."
+for i in 1 2 3 4 5; do
+    mount -t vfat -o noexec,nosuid,nodev,sync /dev/mmcblk0p1 /sd 2>/dev/null && break
+    mount -t vfat -o noexec,nosuid,nodev,sync /dev/mmcblk0 /sd 2>/dev/null && break
+    sleep 1
+done
+base=/sd/PalmT3Omarchy
+cd "$base" || recovery 'SD folder unavailable'
+sha256sum -c boot/manifest.txt || recovery 'SD package damaged'
+mount -t squashfs -o ro,loop system/rootfs.squashfs /system || recovery 'Cannot mount system'
+export HOME="$base/home"
+cd "$HOME" || recovery 'Home directory missing'
+echo "T3: starting desktop"
+while :; do
+    /system/bin/omarchy
+    echo "Desktop stopped. Restarting..."
+    sleep 2
+done
