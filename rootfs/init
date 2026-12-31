@@ -9,7 +9,7 @@ echo "T3: Linux initramfs ready"
 # Keep logs available to a late USB connection without blocking startup.
 usb_logs() {
     while :; do
-        if (exec 3>/dev/ttygs0; echo "Palm T3 Omarchy" >&3 && cat /tmp/boot.log >&3); then
+        if (exec 3>/dev/ttygs0; echo "PalMarchy" >&3 && cat /tmp/boot.log >&3); then
             sleep 30
         else
             sleep 2
@@ -42,13 +42,13 @@ while read major name; do
     mknod /dev/mmcblk0p1 b "$major" 1
     break
 done < /proc/devices
-echo "Mounting PalmT3Omarchy..."
+echo "Mounting PalMarchy..."
 for i in 1 2 3 4 5; do
     mount -t vfat -o noexec,nosuid,nodev,sync /dev/mmcblk0p1 /sd 2>/dev/null && break
     mount -t vfat -o noexec,nosuid,nodev,sync /dev/mmcblk0 /sd 2>/dev/null && break
     sleep 1
 done
-base=/sd/PalmT3Omarchy
+base=/sd/PalMarchy
 cd "$base" || recovery 'SD folder unavailable'
 sha256sum -c boot/manifest.txt || recovery 'SD package damaged'
 mount -t squashfs -o ro,loop system/rootfs.squashfs /system || recovery 'Cannot mount system'
@@ -57,7 +57,7 @@ cd "$HOME" || recovery 'Home directory missing'
 echo "T3: starting desktop"
 start_log "T3: SD checks passed, starting desktop"
 while :; do
-    /system/bin/omarchy
+    /system/bin/palmarchy
     echo "Desktop stopped. Restarting..."
     sleep 2
 done

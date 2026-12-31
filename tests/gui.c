@@ -88,9 +88,51 @@ int main(void) {
   }
   choose(6);
   assert(panes == 3);
+  // Closed slider, D-pad navigation and theme persistence.
+  tap(8, 8, 0, 0);
+  key(KEY_DOWN, 1);
+  assert(menu == 3 && page == GRID);
+  key(KEY_ENTER, 1);
+  key(KEY_ENTER, 0);
+  assert(page == PALETTES);
+  for (int i = 0; i < COUNT(themes); i++) {
+    render();
+    tap(120, grid_top() + i * row_height() + 10, 0, 0);
+    assert(page == GRID && theme == i && read_int(".theme", -1) == i);
+    render();
+    tap(60, 180, 0, 0);
+  }
+  assert(!unlink(".theme"));
+  tap(20, 308, 0, 0);
+  assert(page == GRID && menu == 3);
+  key(KEY_RIGHT, 1);
+  key(KEY_ENTER, 1);
+  key(KEY_ENTER, 0);
+  assert(demo && menu < 0);
+  int previous = focus;
+  for (phase = 0; phase < 128; phase++) {
+    if (phase == 64)
+      key(KEY_F4, 1);
+    render();
+  }
+  assert(height == 480 && demo);
+  tap(160, 180, 0, 0);
+  assert(!demo && focus == previous);
+  tap(8, 8, 0, 0);
+  tap(260, 290, 0, 0);
+  assert(page == TOOLS);
+  key(KEY_UP, 1);
+  key(KEY_ENTER, 1);
+  key(KEY_ENTER, 0);
+  assert(action == 13);
+  key(KEY_LEFT, 1);
+  assert(!action);
+  for (int t = 0; t <= 256; t++)
+    assert(!(blend(RGB(0xff0000), 0, t) & 31));
   term_close(tty);
   assert(!unlink("Notes/desk.txt") && !rmdir("Notes") && !chdir("/") &&
          !rmdir(scratch));
-  puts("PTY, keyboard, focus, notes, file actions, slider and scrollback "
+  puts("PTY, keyboard, focus, notes, file actions, slider, scrollback, "
+       "launcher, themes and demo "
        "passed");
 }

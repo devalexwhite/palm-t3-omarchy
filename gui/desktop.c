@@ -36,21 +36,7 @@ static Pixel frame[480][320], old[480][320], *fb;
 static int pitch, redraw = 1;
 #define RGB(v)                                                                 \
   ((((v) >> 8) & 0xf800) | (((v) >> 5) & 0x7e0) | (((v) >> 3) & 31))
-enum {
-  BG = RGB(0x171924),
-  BASE = RGB(0x10111b),
-  EDGE = RGB(0x414868),
-  FG = RGB(0xc0caf5),
-  BLUE = RGB(0x7aa2f7),
-  GREEN = RGB(0x9ece6a),
-  PINK = RGB(0xbb9af7),
-  GOLD = RGB(0xe0af68),
-  RED = RGB(0xf7768e),
-  CYAN = RGB(0x7dcfff),
-  MUTED = RGB(0x808db8),
-  SEL = RGB(0x292e42)
-};
-static const Pixel ansi[] = {BG, RED, GREEN, GOLD, BLUE, PINK, CYAN, FG};
+#include "themes.h"
 static const char *items[] = {"New terminal",  "Files",       "Notes",
                               "Show keyboard", "Full screen", "Rotate split",
                               "Close tile",    "Copy file",   "Rename file",
@@ -440,6 +426,8 @@ static void choose(int item) {
   }
   layout();
 }
+#include "demo.h"
+#include "launcher.h"
 static void key(int code, int value) {
   static long center_down;
   static int pending_center;
@@ -452,6 +440,11 @@ static void key(int code, int value) {
     }
     return;
   }
+  if (demo) {
+    if (value == 1)
+      demo = 0;
+    return;
+  }
   if (code == KEY_F7) {
     if (value == 1) {
       super = 1;
@@ -461,7 +454,7 @@ static void key(int code, int value) {
         if (action || cal_step)
           action = cal_step = keyboard = 0;
         else
-          menu = menu < 0 ? 0 : -1;
+          launcher(menu < 0 ? 0 : -1);
       }
       super = 0;
     }
@@ -474,7 +467,7 @@ static void key(int code, int value) {
     if (!value && pending_center) {
       pending_center = 0;
       if (millis() - center_down >= 500)
-        menu = 0;
+        launcher(0);
       else
         type('\r');
       return;
@@ -515,10 +508,13 @@ static void key(int code, int value) {
     if (code == KEY_F12)
       choose(4);
   } else if (menu >= 0) {
-    if (dir)
-      menu = (menu + step + COUNT(items)) % COUNT(items);
+    if (dir) {
+      int n = page == GRID ? 9 : rows();
+      int stride = page == GRID && (code == KEY_UP || code == KEY_DOWN) ? 3 : 1;
+      menu = (menu + stride * step + n) % n;
+    }
     if (code == KEY_ENTER)
-      choose(menu);
+      activate(menu);
   } else if (code >= KEY_F9 && code <= KEY_F12) {
     // Calendar and Contacts share a matrix column with Voice.
     const int shortcuts[] = {1, 2, 5, 4};
@@ -583,12 +579,12 @@ static void tap(int x, int y, int rawx, int rawy) {
     }
     return;
   }
+  if (demo) {
+    demo = 0;
+    return;
+  }
   if (menu >= 0) {
-    int i = (y - (height - 260) / 2) / 20;
-    if (x > 56 && x < 264 && y >= (height - 260) / 2 && i < COUNT(items))
-      choose(i);
-    else
-      menu = -1;
+    launcher_tap(x, y);
     return;
   }
   if (keyboard && y >= height - 108) {
@@ -633,7 +629,7 @@ static void tap(int x, int y, int rawx, int rawy) {
     return;
   }
   if (x < 22 && y < 22) {
-    menu = 0;
+    launcher(0);
     return;
   }
   for (int i = 0; i < N; i++) {
@@ -668,7 +664,7 @@ static void tap(int x, int y, int rawx, int rawy) {
       keyboard = 1;
     return;
   }
-  menu = 0;
+  launcher(0);
 }
 
 static void lines(Rect a, char *str, int editing) {
@@ -756,7 +752,7 @@ static void draw_term(Rect a, int id) {
     int x = a.x + 12, y = a.y + 10;
     rect(a.x + 2, a.y + 2, a.w - 4, 78, BG);
     liftoff(x, y);
-    text(x + 101, y + 3, "Palm T3 Omarchy", BLUE);
+    text(x + 101, y + 3, "PalMarchy", BLUE);
     text(x + 101, y + 20, info.release, FG);
     text(x + 101, y + 34, info.machine, GREEN);
     text(x + 155, y + 34, fb ? "Tungsten T3" : "Host preview", MUTED);
@@ -770,7 +766,7 @@ static void draw_term(Rect a, int id) {
   if (t->offset)
     text(a.x + a.w - 42, a.y + 6, "scroll", GOLD);
 }
-static void render(void) {
+static void draw_workspace(void) {
   layout();
   clip = (Rect){0, 0, 320, 480};
   rect(0, 0, 320, 480, BASE);
@@ -812,28 +808,6 @@ static void render(void) {
            c == BLUE ? BASE : CYAN);
     }
   }
-  if (menu >= 0) {
-    int y = (height - 260) / 2;
-    rect(52, y - 25, 216, 310, BLUE);
-    rect(53, y - 24, 214, 308, BG);
-    text(65, y - 17, "OMARCHY", BLUE);
-    char batt[25] = "Tungsten T3";
-    if (millivolts >= 2500 && millivolts <= 4500)
-      snprintf(batt, sizeof batt, "BAT %d mV", millivolts);
-    text(182, y - 17, batt, MUTED);
-    for (int i = 0; i < COUNT(items); i++) {
-      if (i == menu)
-        rect(57, y + i * 20, 206, 20, SEL);
-      text(69, y + i * 20 + 5,
-           i == 3 && keyboard ? "Hide keyboard"
-           : i == 4 && full   ? "Restore tiles"
-                              : items[i],
-           i == menu ? CYAN
-           : i == 12 ? RED
-                     : FG);
-    }
-    text(67, y + 266, "Voice + arrows   Focus tile", MUTED);
-  }
   if (action) {
     int y = (height - (keyboard ? 108 : 0)) / 2;
     rect(24, y - 42, 272, 80, GOLD);
@@ -859,9 +833,18 @@ static void render(void) {
     int x = cal_step == 1 ? 20 : 299, y = cal_step == 1 ? 20 : height - 21;
     rect(x - 9, y, 19, 1, BLUE);
     rect(x, y - 9, 1, 19, BLUE);
-    text(88, height / 2, "Tap the blue crosshair", FG);
+    text(88, height / 2, "Tap the crosshair", FG);
   }
-  if (until) {
+}
+static void render(void) {
+  clip = (Rect){0, 0, 320, height};
+  if (demo)
+    draw_demo();
+  else if (menu >= 0)
+    draw_launcher();
+  else
+    draw_workspace();
+  if (until && !demo) {
     rect(4, height - 25, 312, 21, SEL);
     text(9, height - 20, msg, GOLD);
   }
@@ -977,7 +960,7 @@ static void welcome(void) {
   uname(&info);
   char s[360];
   snprintf(s, sizeof s,
-           "  \033[34mPalm T3 Omarchy\033[0m\r\n\r\n\033[36m%s\033[0m  "
+           "  \033[34mPalMarchy\033[0m\r\n\r\n\033[36m%s\033[0m  "
            "%.28s\r\n\033[32m%s\033[0m  %s\r\n\r\nVoice   Menu   |   Voice + "
            "arrows   Focus\r\n\r\n",
            info.sysname, info.release, info.machine,
@@ -1013,6 +996,9 @@ int main(int argc, char **argv) {
     }
     fclose(f);
   }
+  theme = read_int(".theme", 0);
+  if (theme < 0 || theme >= COUNT(themes))
+    theme = 0;
   refresh();
   for (int i = 0; i < N; i++)
     tty[i].master = -1;
@@ -1047,7 +1033,11 @@ int main(int argc, char **argv) {
   long last = millis(), tick = last;
   int asleep = 0;
   for (;;) {
-    if (dirty)
+    if (demo && !asleep && (redraw || millis() >= next_frame)) {
+      phase++;
+      next_frame = millis() + 50;
+      render();
+    } else if (!demo && dirty)
       render();
     int countfd = inputs, ids[8];
     for (int i = 0; i < N; i++)
@@ -1055,12 +1045,14 @@ int main(int argc, char **argv) {
         ids[countfd] = i;
         fds[countfd++] = (struct pollfd){tty[i].master, POLLIN, 0};
       }
-    if (poll(fds, countfd, modified || until ? 150 : 1000) < 0 &&
-        errno != EINTR)
+    int timeout = modified || until ? 150 : 1000;
+    if (demo && !asleep)
+      timeout = clamp(next_frame - millis(), 50);
+    if (poll(fds, countfd, timeout) < 0 && errno != EINTR)
       return 1;
     long now = millis();
     if (now < tick) {
-      last = tick = now;
+      last = tick = next_frame = now;
       save_at = until = now;
     }
     for (int i = 0; i < countfd; i++)

@@ -219,7 +219,7 @@ class EmulatorBridge:
         self.enqueue("s", 1 if self.slider_open else 0, 0, 0.12)
 
     def type_osk(self, text: str) -> None:
-        """Type ASCII text using Palm T3 Omarchy's on-screen keyboard."""
+        """Type ASCII text using PalMarchy's on-screen keyboard."""
         y0 = (480 if self.slider_open else 320) - 108
         special_y = y0 + 96
 
@@ -317,7 +317,7 @@ INDEX_HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Palm T3 Omarchy · uARM Remote</title>
+<title>PalMarchy · uARM Remote</title>
 <style>
   :root {
     --bg: #0f111a;
@@ -614,7 +614,7 @@ INDEX_HTML = r"""<!doctype html>
       <div class="screen-bezel">
         <div id="viewport" class="viewport" style="width:320px;height:480px;">
           <canvas id="lcd" width="320" height="480"></canvas>
-          <div id="overlay" class="overlay-msg">Booting Palm T3 Omarchy in uARM…</div>
+          <div id="overlay" class="overlay-msg">Booting PalMarchy in uARM…</div>
         </div>
       </div>
       <div class="controls-bar">
@@ -880,7 +880,7 @@ INDEX_HTML = r"""<!doctype html>
           ? "var(--gold)"
           : "var(--red)";
       if (!st.hasFrame && st.running) {
-        overlay.textContent = "Booting Palm T3 Omarchy in uARM…";
+        overlay.textContent = "Booting PalMarchy in uARM…";
         overlay.classList.remove("hidden");
       }
       const atBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 16;

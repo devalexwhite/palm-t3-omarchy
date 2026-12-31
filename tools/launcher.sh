@@ -21,4 +21,4 @@ fi
 make -s -C "$S/coco/arm" DEFINES="$PALM_INC -w"
 m68k-palmos-gcc -B"$B/host/usr/lib/gcc-lib/m68k-palmos/2.95.3-kgpd/" -B"$B/host/usr/m68k-palmos/bin/" -B"$B/host/usr/m68k-palmos/lib/" -I"$B/host/usr/m68k-palmos/include" -O -Wall -Wno-unknown-pragmas -I. -I"$S/coco/include" $PALM_INC \
     "$ROOT/bootloader/launcher.c" "$S/coco/m68k/"{mem,cpu,mach}.c -o launcher.m68k
-build-prc -o "$ROOT/dist/PalmT3Omarchy.prc" -n 'Palm T3 Omarchy' -c OmT3 launcher.m68k "$S/coco/arm/cocoboot.arm" *.bin
+build-prc -o "$ROOT/dist/PalMarchy.prc" -n 'PalMarchy' -c OmT3 launcher.m68k "$S/coco/arm/cocoboot.arm" *.bin

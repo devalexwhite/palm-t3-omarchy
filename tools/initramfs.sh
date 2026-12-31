@@ -1,13 +1,13 @@
 set -eu
 source tools/env.sh
-BOOT=$B/sd/PalmT3Omarchy/boot
+BOOT=$B/sd/PalMarchy/boot
 mkdir -p "$BOOT"
 cp "$S/linux/arch/arm/boot/zImage" "$BOOT/"
 {
     for d in bin dev dev/input dev/pts home tmp proc sys sd system; do echo dir /$d 755 0 0; done
     echo "file /init $ROOT/rootfs/init 755 0 0"
     echo "file /bin/busybox $S/busybox/busybox 755 0 0"
-    if [ -f "$B/omarchy" ]; then echo "file /bin/recovery-ui $B/omarchy 755 0 0"; fi
+    if [ -f "$B/palmarchy" ]; then echo "file /bin/recovery-ui $B/palmarchy 755 0 0"; fi
     for app in $(sed -n 's/^#define APPLET_NO_\([a-z0-9]*\) .*/\1/p' "$S/busybox/include/applet_tables.h") '['; do
         echo "slink /bin/$app busybox 777 0 0"
     done

@@ -7,10 +7,10 @@ import struct
 import shutil
 
 dist = Path("dist")
-base = Path("build/sd/PalmT3Omarchy")
-prc = dist / "PalmT3Omarchy.prc"
-card = dist / "PalmT3Omarchy-SD.zip"
-kit = dist / "PalmT3Omarchy-kit.zip"
+base = Path("build/sd/PalMarchy")
+prc = dist / "PalMarchy.prc"
+card = dist / "PalMarchy-SD.zip"
+kit = dist / "PalMarchy-kit.zip"
 # Palm database creation and modification timestamps use the 1904 epoch.
 data = bytearray(prc.read_bytes())
 struct.pack_into(">II", data, 36, *[1782864000 + 2082844800] * 2)

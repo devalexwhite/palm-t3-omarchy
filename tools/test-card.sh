@@ -4,4 +4,4 @@ source tools/env.sh
 truncate -s 0 "$B/test.img"
 truncate -s 4M "$B/test.img"
 mkfs.fat -F 16 -s 1 "$B/test.img"
-mcopy -i "$B/test.img" -s "$B/sd/PalmT3Omarchy" ::/
+mcopy -i "$B/test.img" -s "$B/sd/PalMarchy" ::/
