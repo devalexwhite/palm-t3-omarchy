@@ -10,7 +10,14 @@ for spec in 'icon 32x32' 'small 15x9!'; do
         -resize "$n" -threshold 50% -type bilevel "BMP3:$name.bmp"
 done
 pilrc -q "$ROOT/bootloader/launcher.rcp"
-if ! grep -q "static int linear" "$S/coco/arm/boot.c"; then (cd "$S/coco" && patch -p1 < "$ROOT/bootloader/cocoboot.patch"); fi
+patch_sum=$(sha256sum "$ROOT/bootloader/cocoboot.patch" | awk '{print $1}')
+if [[ ! -f "$S/coco/.patch.sha" || "$(cat "$S/coco/.patch.sha")" != "$patch_sum" ]]; then
+    rm -rf "$S/coco"
+    mkdir -p "$S/coco"
+    tar -xf "$B/dl/coco.tar.gz" -C "$S/coco" --strip-components=1
+    (cd "$S/coco" && patch -p1 < "$ROOT/bootloader/cocoboot.patch")
+    printf '%s\n' "$patch_sum" > "$S/coco/.patch.sha"
+fi
 make -s -C "$S/coco/arm" DEFINES="$PALM_INC -w"
 m68k-palmos-gcc -B"$B/host/usr/lib/gcc-lib/m68k-palmos/2.95.3-kgpd/" -B"$B/host/usr/m68k-palmos/bin/" -B"$B/host/usr/m68k-palmos/lib/" -I"$B/host/usr/m68k-palmos/include" -O -Wall -Wno-unknown-pragmas -I. -I"$S/coco/include" $PALM_INC \
     "$ROOT/bootloader/launcher.c" "$S/coco/m68k/"{mem,cpu,mach}.c -o launcher.m68k

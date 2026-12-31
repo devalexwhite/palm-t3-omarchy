@@ -11,7 +11,9 @@
 #define OWNER 'OmT3'
 ArmStack arm_stack[20] __attribute__((aligned(4)));
 ArmGlobals arm_globals __attribute__((aligned(4)));
-static char cmdline[] = "console=tty0 rdinit=/init loglevel=6";
+static char cmdline[] __attribute__((aligned(4))) =
+    "console=tty0 rdinit=/init loglevel=6";
+static char errbuf[80];
 static UInt8 scratch[4096];
 
 void push_uint32(ArmStack *stack, UInt32 n) { stack[++stack[0]] = n; }
@@ -112,8 +114,12 @@ UInt32 PilotMain(UInt16 launch, MemPtr param, UInt16 flags) {
   push_uint32(arm_stack, (UInt32)initrd);
   push_uint32(arm_stack, files[0].size);
   push_uint32(arm_stack, (UInt32)kernel);
-  call_arm(arm_stack, ARM_boot_linux);
-  error = "ARM handoff failed. Reset the T3 before retrying.";
+  {
+    UInt32 ret = call_arm(arm_stack, ARM_boot_linux);
+    StrPrintF(errbuf, "ARM handoff failed (0x%lx). Reset the T3 before retrying.",
+              ret);
+    error = errbuf;
+  }
 done:
   if (kernel)
     FtrPtrFree(OWNER, 0);
