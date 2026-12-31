@@ -1,12 +1,17 @@
 set -eu
 source tools/env.sh
+patch_sum=$(sha256sum "$ROOT/kernel/t3.patch" | awk '{print $1}')
+if [[ ! -f "$S/linux/.patch.sha" || "$(cat "$S/linux/.patch.sha")" != "$patch_sum" ]]; then
+    rm -rf "$S/linux"
+    mkdir -p "$S/linux"
+    tar -xf "$B/dl/linux.tar.gz" -C "$S/linux" --strip-components=1
+    (cd "$S/linux" && patch -p1 < "$ROOT/kernel/t3.patch")
+    printf '%s\n' "$patch_sum" > "$S/linux/.patch.sha"
+fi
 cd "$S/linux"
 export KCONFIG_NOTIMESTAMP=1 ARCH=arm CROSS_COMPILE=$CROSS KBUILD_BUILD_USER=palm KBUILD_BUILD_HOST=omarchy
 export KBUILD_BUILD_TIMESTAMP='Wed Jul 1 00:00:00 UTC 2026'
 board=arch/arm/mach-pxa
-if [[ ! -e $board/palmt3.c ]]; then
-    patch -p1 < "$ROOT/kernel/t3.patch"
-fi
 cp "$ROOT/kernel/arch/arm/mach-pxa/palmt3.c" "$board/palmt3.c"
 python3 "$ROOT/kernel/configure.py"
 cp .config arch/arm/configs/omarchy_defconfig
