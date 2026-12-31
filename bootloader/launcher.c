@@ -21,11 +21,12 @@ ArmStack arm_stack[20] __attribute__((aligned(4)));
 ArmGlobals arm_globals __attribute__((aligned(4)));
 static Chunk kchunks[MAX_KCHUNKS] __attribute__((aligned(4)));
 static Chunk ichunks[MAX_ICHUNKS] __attribute__((aligned(4)));
+static void *dyn_ptrs[MAX_KCHUNKS + MAX_ICHUNKS];
 static char cmdline[] __attribute__((aligned(4))) =
     "console=tty0 rdinit=/init loglevel=6";
 static char errbuf[160];
 static UInt8 scratch[4096];
-static UInt16 ftr_count;
+static UInt16 dyn_count, ftr_count;
 
 void push_uint32(ArmStack *stack, UInt32 n) { stack[++stack[0]] = n; }
 
@@ -46,9 +47,9 @@ UInt32 call_arm(ArmStack *stack, UInt32 func) {
   return result;
 }
 
-/* Allocate small chunks (32 KiB, falling back to 16/8 KiB on fragmented Palm
- * storage heaps) and validate exact size and CRC-32 before handing off to ARM.
- */
+/* Allocate 32 KiB chunks from the T3's 12 MiB dynamic heap first (fast and
+ * unaffected by storage heap fullness), falling back to storage-heap FtrPtrNew
+ * and smaller 16/8 KiB chunks if needed. Validate exact size and CRC-32. */
 static Boolean load(UInt16 volume, UInt16 id, Chunk *out, UInt32 max_chunks,
                     UInt32 *out_count) {
   const Payload *p = &files[id];
@@ -71,6 +72,7 @@ static Boolean load(UInt16 volume, UInt16 id, Chunk *out, UInt32 max_chunks,
   while (at < size) {
     if (out) {
       void *ptr = NULL;
+      Boolean from_dyn = false;
       UInt32 want = size - at, sub = 0;
       if (want > 32768UL)
         want = 32768UL;
@@ -79,23 +81,40 @@ static Boolean load(UInt16 volume, UInt16 id, Chunk *out, UInt32 max_chunks,
         goto done;
       }
       while (1) {
-        FtrPtrFree(OWNER, ftr_count);
-        err = FtrPtrNew(OWNER, ftr_count, (want + 3UL) & ~3UL, &ptr);
-        if (!err)
+        UInt32 alloc = (want + 3UL) & ~3UL;
+        ptr = MemPtrNew(alloc);
+        if (ptr) {
+          from_dyn = true;
+          dyn_ptrs[dyn_count++] = ptr;
+          err = errNone;
           break;
-        if (err == memErrNotEnoughSpace && want > 8192UL) {
+        }
+        FtrPtrFree(OWNER, ftr_count);
+        err = FtrPtrNew(OWNER, ftr_count, alloc, &ptr);
+        if (!err) {
+          ftr_count++;
+          break;
+        }
+        if (want > 8192UL) {
           want >>= 1;
           continue;
         }
-        StrPrintF(errbuf,
-                  "Out of RAM for %s (left %lu B, chunk %lu B, err 0x%x).",
-                  p->name, size - at, want, err);
+        {
+          UInt32 df = 0, dm = 0, sf = 0, sm = 0;
+          MemHeapFreeBytes(0, &df, &dm);
+          MemHeapFreeBytes(1, &sf, &sm);
+          StrPrintF(errbuf,
+                    "Out of RAM on %s (left %lu, dyn %lu/%lu, sto %lu/%lu, err 0x%x).",
+                    p->name, size - at, df, dm, sf, sm, err);
+        }
         goto done;
       }
-      ftr_count++;
       while (sub < want) {
         UInt32 step = want - sub > 4096UL ? 4096UL : want - sub;
-        err = VFSFileReadData(file, step, ptr, sub, &got);
+        if (from_dyn)
+          err = VFSFileRead(file, step, (UInt8 *)ptr + sub, &got);
+        else
+          err = VFSFileReadData(file, step, ptr, sub, &got);
         if (err || got != step) {
           StrPrintF(errbuf, "Read error on %s at %lu (err 0x%x).", p->name,
                     at + sub, err);
@@ -176,6 +195,7 @@ UInt32 PilotMain(UInt16 launch, MemPtr param, UInt16 flags) {
   }
   if (FrmAlert(1000) != 1)
     return 0;
+  dyn_count = 0;
   ftr_count = 0;
   WinDrawChars("Checking SD card...", 19, 16, 70);
   if (!find_volume(&volume))
@@ -211,6 +231,8 @@ UInt32 PilotMain(UInt16 launch, MemPtr param, UInt16 flags) {
     error = errbuf;
   }
 done:
+  for (i = 0; i < dyn_count; i++)
+    MemPtrFree(dyn_ptrs[i]);
   for (i = 0; i < ftr_count; i++)
     FtrPtrFree(OWNER, i);
   FrmCustomAlert(1001, error, NULL, NULL);
