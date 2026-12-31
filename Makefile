@@ -1,6 +1,7 @@
 SHELL := /bin/bash
-.PHONY: release test emulator research fetch clean
+.PHONY: release test emulator remote research fetch clean
 .DEFAULT_GOAL := release
+PORT ?= 8733
 
 fetch:
 	bash tools/fetch.sh
@@ -34,6 +35,9 @@ test: release
 
 emulator: test
 	python3 tools/capture.py
+
+remote:
+	python3 tools/remote.py --port $(PORT)
 
 clean:
 	rm -rf build/src build/host build/.*-ready build/.kernel build/.musl build/.busybox build/launcher build/system build/sd
