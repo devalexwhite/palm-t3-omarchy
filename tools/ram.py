@@ -57,6 +57,25 @@ stub = struct.pack(
     0xE3A0F627,  # mov pc, #0x02700000         (virtual arm_entry)
 )
 
+# Scatter kernel and initrd into non-contiguous 32 KiB chunks across fragmented
+# virtual RAM (including deliberately occupying 0xA1500000 and 0xA2000000) to
+# prove boot_linux() picks clash-free physical slots and reassembles cleanly.
+def scatter(data, start_va, stride):
+    chunks = []
+    blobs = []
+    for i, off in enumerate(range(0, len(data), 32768)):
+        part = data[off : off + 32768]
+        va = start_va + i * stride
+        chunks.append((va, len(part)))
+        blobs.append((0xA0000000 + va, part))
+    return chunks, blobs
+
+
+kchunks, kblobs = scatter(kernel, 0x00800000, 0x20000)
+ichunks, iblobs = scatter(rd, 0x01500000, 0x40000)
+kblob = b"".join(struct.pack("<II", a, n) for a, n in kchunks)
+iblob = b"".join(struct.pack("<II", a, n) for a, n in ichunks)
+
 state = struct.pack(
     "<17I",
     ttb,
@@ -74,21 +93,23 @@ stack = struct.pack(
     ">8I",
     7,
     0x03000000,  # virtual cmdline
-    len(rd),
-    0x01000000,  # virtual initrd
-    len(kernel),
-    0x02300000,  # virtual kernel
+    len(ichunks),
+    0x02A00000,  # virtual ichunks[]
+    len(kchunks),
+    0x02980000,  # virtual kchunks[]
     3,  # ARM_boot_linux
     0x02900000,  # virtual arm_globals
 )
 with (b / "ram.bin").open("wb") as f:
     for addr, data in [
         (ttb, mapping),
-        (0xA1000000, rd),
-        (0xA2300000, kernel),
+        *kblobs,
+        *iblobs,
         (0xA2700000, arm),
         (0xA2800000, stub),
         (0xA2900000, state),
+        (0xA2980000, kblob),
+        (0xA2A00000, iblob),
         (0xA2C00000, stack),
         (0xA3000000, cmd),
     ]:

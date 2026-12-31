@@ -1,6 +1,6 @@
 diff -ru coco-orig/arm/arm.c coco-new/arm/arm.c
 --- a/arm/arm.c	2011-11-27 17:29:53.000000000 -0500
-+++ b/arm/arm.c	2026-12-30 19:44:47.153681754 -0500
++++ b/arm/arm.c	2026-12-30 20:49:33.752778926 -0500
 @@ -59,7 +59,7 @@
  
  	switch (func) {
@@ -71,15 +71,35 @@ diff -ru coco-orig/arm/arm.c coco-new/arm/arm.c
  UInt32 p_reg(ArmGlobals *g, UInt32 addr) {
 diff -ru coco-orig/arm/boot.c coco-new/arm/boot.c
 --- a/arm/boot.c	2011-11-27 17:29:53.000000000 -0500
-+++ b/arm/boot.c	2026-12-30 19:44:47.168682148 -0500
-@@ -78,123 +78,199 @@
++++ b/arm/boot.c	2026-12-30 20:50:33.282959520 -0500
+@@ -78,123 +78,277 @@
  }
  #endif
  
 -UInt32 boot_linux(ArmGlobals *g, void *kernel, UInt32 kernel_size,
 -		  void *initrd, UInt32 initrd_size, char *cmdline)
-+/* Cocoboot copies the initrd after turning off address translation and
-+ * executes the zImage in place. Reject holes, wrap and destination aliasing. */
++/* Cocoboot reassembles chunked kernel and initrd images in physical RAM
++ * after disabling address translation. Reject holes, wrap and overlap. */
++typedef struct {
++	UInt32 addr;
++	UInt32 len;
++} Chunk;
++
++typedef struct {
++	Chunk *pkchunks;
++	UInt32 kcount;
++	Chunk *pichunks;
++	UInt32 icount;
++	UInt32 dst_kernel;
++	UInt32 dst_initrd;
++	UInt32 initrd_size;
++	char *cmdline;
++	UInt32 ram_base;
++	UInt32 ram_size;
++	UInt32 mach_num;
++	UInt32 cpu;
++} BootParams;
++
 +static int linear(ArmGlobals *g, void *ptr, UInt32 len)
  {
 -	ArmGlobals *pg=NULL;
@@ -87,7 +107,7 @@ diff -ru coco-orig/arm/boot.c coco-new/arm/boot.c
 -	void *vphys_jump=NULL,	*pphys_jump=NULL;
 -	int elf = 0;
 +	UInt32 v = (UInt32)ptr, base = virt_to_phys(g, v), offset;
-+	if (!len || len > 0x800000 || (base & 3) || base < 0xa0008000 ||
++	if (!len || len > 0x800000 || (base & 3) || base < 0xa0001000 ||
 +	    base > 0xa4000000 - len || v > 0xffffffff - len)
 +		return 0;
 +	for (offset = 4096 - (v & 4095); offset < len; offset += 4096)
@@ -99,34 +119,17 @@ diff -ru coco-orig/arm/boot.c coco-new/arm/boot.c
 -	if(!kernel || !cmdline) {
 -		return 0xc0ffee;
 -	}
-+static int clashes(UInt32 addr, UInt32 len, UInt32 rdbytes)
++static int overlaps(UInt32 a, UInt32 alen, UInt32 b, UInt32 blen)
 +{
-+	return addr < 0xa1500000 + rdbytes && addr + len > 0xa1500000;
++	return alen && blen && a < b + blen && a + alen > b;
 +}
  
 -	/* Disable memory protection (page table is read-only
 -	 * on Treos and Centro) */
 -	asm volatile ("mcr p15, 0, %0, c3, c3, 0" : : "r"(0xffffffff) );
 -	
-+typedef struct {
-+	void *kernel;
-+	UInt32 kernel_size;
-+	void *initrd;
-+	UInt32 initrd_size;
-+	char *cmdline;
-+	UInt32 ram_base;
-+	UInt32 ram_size;
-+	UInt32 mach_num;
-+	UInt32 cpu;
-+	int elf;
-+} BootParams;
-+
-+/* Runs strictly in physical address space after MMU and caches are off,
-+ * with a fresh physical stack frame (never referencing Palm OS's virtual fp). */
-+static void __attribute__((noinline)) boot_phys_main(BootParams *p)
-+{
- 	UInt32 initrd_offset;
- 
+-	UInt32 initrd_offset;
+-
 -	/* We do this before tinkering with hardware, it's safer */
 -	elf = test_elf((UInt32 *)kernel);
 -
@@ -139,49 +142,100 @@ diff -ru coco-orig/arm/boot.c coco-new/arm/boot.c
 -	if(initrd)
 -		initrd = (void *)virt_to_phys(g, (UInt32) initrd);
 -	pg = (void *)virt_to_phys(g, (UInt32) g);
-+#ifdef MOVE_FRAMEBUFFER
-+	map_lcd();
-+#endif
-+	if (p->cpu & CPUV_INTEL) {
-+		setup_xscale_cpu(p->elf);
++static UInt32 find_slot(ArmGlobals *g, UInt32 size, const Chunk *kc, UInt32 kn,
++			const Chunk *ic, UInt32 in, UInt32 pkc, UInt32 pic,
++			UInt32 pcmd, UInt32 pparams, UInt32 pstack,
++			UInt32 ptramp, UInt32 avoid, UInt32 avoid_len)
++{
++	UInt32 step;
++	UInt32 need = (size + 0x3ffffUL) & ~0x3ffffUL;
++	for (step = 0; step < 236; step++) {
++		UInt32 cand = 0xa2000000UL + (step << 18);
++		UInt32 i;
++		int bad = 0;
++		if (cand >= 0xa3f00000UL)
++			cand -= (0xa3f00000UL - 0xa0400000UL);
++		if (cand < 0xa0400000UL || cand + need > 0xa3f00000UL)
++			continue;
++		if (overlaps(cand, need, avoid, avoid_len) ||
++		    overlaps(cand, need, pkc, kn * sizeof(Chunk)) ||
++		    overlaps(cand, need, pic, in * sizeof(Chunk)) ||
++		    overlaps(cand, need, pcmd, 64) ||
++		    overlaps(cand, need, pparams, sizeof(BootParams)) ||
++		    overlaps(cand, need, pstack - 4096, 8192) ||
++		    overlaps(cand, need, ptramp - 8192, 16384))
++			continue;
++		for (i = 0; i < kn && !bad; i++)
++			if (overlaps(cand, need, virt_to_phys(g, kc[i].addr), kc[i].len))
++				bad = 1;
++		for (i = 0; i < in && !bad; i++)
++			if (overlaps(cand, need, virt_to_phys(g, ic[i].addr), ic[i].len))
++				bad = 1;
++		if (!bad)
++			return cand;
 +	}
++	return 0;
++}
  
 -	if(!kernel | !cmdline | !pg) { 
 -		return 0xbadc01a;
-+	if (p->mach_num == MACH_TYPE_T3XSCALE) {
-+		initrd_offset = T3_INITRD_OFFSET;
-+	} else if (p->mach_num == MACH_XSCALE_TREO680) {
-+		initrd_offset = T680_INITRD_OFFSET;
-+	} else {
-+		initrd_offset = INITRD_OFFSET;
++static void copy_chunks(UInt8 *dst, const Chunk *c, UInt32 count)
++{
++	UInt32 i, j;
++	for (i = 0; i < count; i++) {
++		const UInt8 *src = (const UInt8 *)c[i].addr;
++		UInt32 len = c[i].len;
++		if (!(((UInt32)dst | (UInt32)src) & 3)) {
++			UInt32 *d = (UInt32 *)dst;
++			const UInt32 *s = (const UInt32 *)src;
++			for (j = 0; j < (len >> 2); j++)
++				d[j] = s[j];
++			dst += len & ~3U;
++			src += len & ~3U;
++			len &= 3U;
++		}
++		for (j = 0; j < len; j++)
++			*dst++ = *src++;
  	}
++}
  
 -	/* that includes the stack pointer ... */
 -	asm volatile ("mov %0, sp" : "=r"(vstack) );
 -	pstack = (void *)virt_to_phys(g, (UInt32) vstack);
-+	setup_atags(p->ram_base + TAG_OFFSET, p->ram_base, p->ram_size,
-+		    p->cmdline, p->ram_base + initrd_offset, p->initrd_size);
++/* Runs strictly in physical address space after MMU and caches are off,
++ * with a fresh physical stack frame (never referencing Palm OS's virtual fp). */
++static void __attribute__((noinline)) boot_phys_main(BootParams *p)
++{
++#ifdef MOVE_FRAMEBUFFER
++	map_lcd();
++#endif
++	if (p->cpu & CPUV_INTEL)
++		setup_xscale_cpu(0);
  
 -	if(!pstack) { 
 -		return 0xbadc01a2;
-+	if (p->initrd) {
-+		copy_image((void *)(p->ram_base + initrd_offset), p->initrd,
-+			   p->initrd_size);
- 	}
+-	}
++	copy_chunks((UInt8 *)p->dst_initrd, p->pichunks, p->icount);
++	copy_chunks((UInt8 *)p->dst_kernel, p->pkchunks, p->kcount);
  
 -	/* Work out the physical address of the phys_jump_label below */
 -	asm volatile ("adr %0, phys_jump_label" : "=r"(vphys_jump));	
 -	pphys_jump = (void *)virt_to_phys(g, (UInt32) vphys_jump);
-+	if (p->elf)
-+		relocate_elf(p->kernel, p->kernel_size, p->mach_num);
-+	else
-+		jump_to_kernel(p->kernel, p->ram_base + TAG_OFFSET, p->mach_num);
-+
++	setup_atags(p->ram_base + TAG_OFFSET, p->ram_base, p->ram_size,
++		    p->cmdline, p->dst_initrd, p->initrd_size);
+ 
+-	if(!pphys_jump) return 0xbadc01a3; /* running out of creative errors */
++	jump_to_kernel((void *)p->dst_kernel, p->ram_base + TAG_OFFSET,
++		       p->mach_num);
+ 
+-	/* From here on, if we're interrupted, PalmOS will hang us! 
+-	 * Lock the door! What it won't know, won't hurt it.
+-	 */
 +	while (1)
 +		;
 +}
  
--	if(!pphys_jump) return 0xbadc01a3; /* running out of creative errors */
+-	irq_off();	
 +/* Pure-assembly MMU-off trampoline executed at its identity-mapped physical
 + * address: cleans XScale's 32 KiB write-back D-cache to SDRAM, drains the
 + * write buffer, turns off caches and MMU with zero stack/fp accesses, and
@@ -220,48 +274,45 @@ diff -ru coco-orig/arm/boot.c coco-new/arm/boot.c
 +	"mov pc, r2\n"
 +);
  
--	/* From here on, if we're interrupted, PalmOS will hang us! 
--	 * Lock the door! What it won't know, won't hurt it.
--	 */
+-	/* Map the page containing pphys_jump to identity */
+-	map(g, (UInt32)pphys_jump, (UInt32)pphys_jump);
 +UInt32 boot_linux(ArmGlobals *g, void *kernel, UInt32 kernel_size,
 +		  void *initrd, UInt32 initrd_size, char *cmdline)
 +{
 +	BootParams params;
 +	BootParams *pparams = NULL;
++	Chunk *kc = (Chunk *)kernel;
++	Chunk *ic = (Chunk *)initrd;
++	UInt32 kn = kernel_size, in = initrd_size;
++	UInt32 kbytes = 0, ibytes = 0, i;
 +	void *vstack = NULL, *pstack = NULL;
 +	void *vtramp = NULL, *ptramp = NULL;
 +	void *vmain = NULL, *pmain = NULL;
-+	UInt32 rounded = (initrd_size + 3) & ~3U;
 +	UInt32 old_dacr = 0;
- 
--	irq_off();	
-+	if (!kernel || !cmdline)
-+		return 0xc0ffee;
- 
--	/* Map the page containing pphys_jump to identity */
--	map(g, (UInt32)pphys_jump, (UInt32)pphys_jump);
-+	if (!initrd || !linear(g, kernel, kernel_size) ||
-+	    !linear(g, initrd, rounded) || !linear(g, cmdline, 64))
-+		return 0xbad100;
-+
-+	params.elf = test_elf((UInt32 *)kernel);
-+	params.kernel = (void *)virt_to_phys(g, (UInt32)kernel);
-+	params.kernel_size = kernel_size;
-+	params.initrd = (void *)virt_to_phys(g, (UInt32)initrd);
-+	params.initrd_size = initrd_size;
-+	params.cmdline = (char *)virt_to_phys(g, (UInt32)cmdline);
-+	params.ram_base = g->ram_base;
-+	params.ram_size = g->ram_size;
-+	params.mach_num = g->mach_num;
-+	params.cpu = g->cpu;
  
 -	/* make sure the mapping worked */
 -	if(*(UInt32*)(vphys_jump) != *(UInt32*)(pphys_jump)) {
 -		irq_on();
 -		return 0xc01d;
--	}
-+	if (!params.kernel || !params.cmdline || !params.initrd)
-+		return 0xbadc01a;
++	if (!kc || !ic || !cmdline || !kn || kn > 128 || !in || in > 64)
++		return 0xc0ffee;
++
++	if (!linear(g, kc, kn * sizeof(Chunk)) ||
++	    !linear(g, ic, in * sizeof(Chunk)) || !linear(g, cmdline, 64))
++		return 0xbad100;
++
++	for (i = 0; i < kn; i++) {
++		if (!linear(g, (void *)kc[i].addr, kc[i].len))
++			return 0xbad102;
++		kbytes += kc[i].len;
++	}
++	for (i = 0; i < in; i++) {
++		if (!linear(g, (void *)ic[i].addr, ic[i].len))
++			return 0xbad103;
++		ibytes += ic[i].len;
+ 	}
++	if (!kbytes || kbytes > 0x400000 || !ibytes || ibytes > 0x400000)
++		return 0xbad104;
  
 -	/* save physical stack pointer and make the jump to physical addresss
 -	 * space
@@ -280,43 +331,21 @@ diff -ru coco-orig/arm/boot.c coco-new/arm/boot.c
 -	asm volatile ("phys_jump_label: nop\n"
 -			"mov sp, r3" 		/* setup physical stack pointer */
 -			);
-+	asm volatile ("mov %0, sp" : "=r"(vstack));
-+	if (!linear(g, &params, sizeof(params)) ||
-+	    !linear(g, (void *)((UInt32)vstack - 2048), 2048))
-+		return 0xbadc01a2;
-+	pparams = (BootParams *)virt_to_phys(g, (UInt32)&params);
-+	pstack = (void *)(virt_to_phys(g, (UInt32)vstack) & ~7UL);
++	params.pkchunks = (Chunk *)virt_to_phys(g, (UInt32)kc);
++	params.kcount = kn;
++	params.pichunks = (Chunk *)virt_to_phys(g, (UInt32)ic);
++	params.icount = in;
++	params.initrd_size = ibytes;
++	params.cmdline = (char *)virt_to_phys(g, (UInt32)cmdline);
++	params.ram_base = g->ram_base;
++	params.ram_size = g->ram_size;
++	params.mach_num = g->mach_num;
++	params.cpu = g->cpu;
  
 -	/* now we're quite safe to shut off the MMU */
 -	disable_mmu();
-+	asm volatile ("adr %0, phys_trampoline" : "=r"(vtramp));
-+	asm volatile ("adr %0, boot_phys_main" : "=r"(vmain));
-+	if (!linear(g, vtramp, 256) || !linear(g, vmain, 512))
-+		return 0xbadc01a3;
-+	ptramp = (void *)virt_to_phys(g, (UInt32)vtramp);
-+	pmain = (void *)virt_to_phys(g, (UInt32)vmain);
-+	if (!ptramp || !pmain ||
-+	    ((UInt32)vtramp - (UInt32)ptramp) != ((UInt32)vmain - (UInt32)pmain))
-+		return 0xbadc01a3;
-+
-+	if (clashes((UInt32)params.kernel, kernel_size, rounded) ||
-+	    clashes((UInt32)params.initrd, rounded, rounded) ||
-+	    clashes((UInt32)params.cmdline, 64, rounded) ||
-+	    clashes((UInt32)pparams, sizeof(params), rounded) ||
-+	    clashes((UInt32)pstack - 4096, 8192, rounded) ||
-+	    clashes((UInt32)ptramp - 8192, 16384, rounded))
-+		return 0xbad101;
-+
-+	/* Enable Manager access on all domains so the L1 page table is writable. */
-+	asm volatile ("mrc p15, 0, %0, c3, c0, 0" : "=r"(old_dacr));
-+	asm volatile ("mcr p15, 0, %0, c3, c0, 0" : : "r"(0xffffffff));
-+
-+	irq_off();
-+
-+	/* Identity-map the 1 MiB section(s) holding phys_trampoline. */
-+	map(g, (UInt32)ptramp, (UInt32)ptramp);
-+	if ((((UInt32)ptramp + 256) >> 20) != ((UInt32)ptramp >> 20))
-+		map(g, (UInt32)ptramp + 256, (UInt32)ptramp + 256);
++	if (!params.pkchunks || !params.pichunks || !params.cmdline)
++		return 0xbadc01a;
  
 -#ifdef MOVE_FRAMEBUFFER
 -	map_lcd();
@@ -324,12 +353,8 @@ diff -ru coco-orig/arm/boot.c coco-new/arm/boot.c
 -	/* do CPU-specific configuration (like interrupt masking) */
 -	if (pg->cpu & CPUV_INTEL) {
 -		setup_xscale_cpu(elf);
-+	if (*(volatile UInt32 *)vtramp != *(volatile UInt32 *)ptramp) {
-+		asm volatile ("mcr p15, 0, %0, c3, c0, 0" : : "r"(old_dacr));
-+		irq_on();
-+		return 0xc01d;
- 	}
- 
+-	}
+-
 -	if (pg->mach_num==MACH_TYPE_T3XSCALE){
 -	    initrd_offset=T3_INITRD_OFFSET;
 -	} else if (pg->mach_num==MACH_XSCALE_TREO680){
@@ -345,6 +370,71 @@ diff -ru coco-orig/arm/boot.c coco-new/arm/boot.c
 -	/* copy initrd into place */
 -	if (initrd) {
 -	    copy_image((void*)(pg->ram_base + initrd_offset), initrd, initrd_size);
+-	}
+-
+-	if (elf)
+-		/* handle additional stuff necessary to load ELF kernel */
+-		relocate_elf(kernel, kernel_size, pg->mach_num);
+-	else
+-		/* bring on the penguin! */
+-		jump_to_kernel(kernel, pg->ram_base + TAG_OFFSET, pg->mach_num);
++	asm volatile ("mov %0, sp" : "=r"(vstack));
++	if (!linear(g, &params, sizeof(params)) ||
++	    !linear(g, (void *)((UInt32)vstack - 2048), 2048))
++		return 0xbadc01a2;
++	pparams = (BootParams *)virt_to_phys(g, (UInt32)&params);
++	pstack = (void *)(virt_to_phys(g, (UInt32)vstack) & ~7UL);
++
++	asm volatile ("adr %0, phys_trampoline" : "=r"(vtramp));
++	asm volatile ("adr %0, boot_phys_main" : "=r"(vmain));
++	if (!linear(g, vtramp, 256) || !linear(g, vmain, 512))
++		return 0xbadc01a3;
++	ptramp = (void *)virt_to_phys(g, (UInt32)vtramp);
++	pmain = (void *)virt_to_phys(g, (UInt32)vmain);
++	if (!ptramp || !pmain ||
++	    ((UInt32)vtramp - (UInt32)ptramp) != ((UInt32)vmain - (UInt32)pmain))
++		return 0xbadc01a3;
++
++	params.dst_kernel = find_slot(g, kbytes, kc, kn, ic, in,
++				      (UInt32)params.pkchunks,
++				      (UInt32)params.pichunks,
++				      (UInt32)params.cmdline, (UInt32)pparams,
++				      (UInt32)pstack, (UInt32)ptramp, 0, 0);
++	if (!params.dst_kernel)
++		return 0xbad105;
++	params.dst_initrd = find_slot(g, ibytes, kc, kn, ic, in,
++				      (UInt32)params.pkchunks,
++				      (UInt32)params.pichunks,
++				      (UInt32)params.cmdline, (UInt32)pparams,
++				      (UInt32)pstack, (UInt32)ptramp,
++				      params.dst_kernel,
++				      (kbytes + 0x3ffffUL) & ~0x3ffffUL);
++	if (!params.dst_initrd)
++		return 0xbad106;
++
++	/* Enable Manager access on all domains so the L1 page table is writable. */
++	asm volatile ("mrc p15, 0, %0, c3, c0, 0" : "=r"(old_dacr));
++	asm volatile ("mcr p15, 0, %0, c3, c0, 0" : : "r"(0xffffffff));
++
++	irq_off();
++
++	/* Identity-map the 1 MiB section(s) holding phys_trampoline. */
++	map(g, (UInt32)ptramp, (UInt32)ptramp);
++	if ((((UInt32)ptramp + 256) >> 20) != ((UInt32)ptramp >> 20))
++		map(g, (UInt32)ptramp + 256, (UInt32)ptramp + 256);
++
++	if (*(volatile UInt32 *)vtramp != *(volatile UInt32 *)ptramp) {
++		asm volatile ("mcr p15, 0, %0, c3, c0, 0" : : "r"(old_dacr));
++		irq_on();
++		return 0xc01d;
++	}
++
++	/* Point of no return: translate chunk pointers in place to physical RAM. */
++	for (i = 0; i < kn; i++)
++		kc[i].addr = virt_to_phys(g, kc[i].addr);
++	for (i = 0; i < in; i++)
++		ic[i].addr = virt_to_phys(g, ic[i].addr);
++
 +	{
 +		register UInt32 r0 asm("r0") = (UInt32)pparams;
 +		register UInt32 r1 asm("r1") = (UInt32)pstack;
@@ -354,22 +444,15 @@ diff -ru coco-orig/arm/boot.c coco-new/arm/boot.c
 +			      :
 +			      : "r"(r0), "r"(r1), "r"(r2), "r"(r3)
 +			      : "memory");
- 	}
++	}
  
--	if (elf)
--		/* handle additional stuff necessary to load ELF kernel */
--		relocate_elf(kernel, kernel_size, pg->mach_num);
--	else
--		/* bring on the penguin! */
--		jump_to_kernel(kernel, pg->ram_base + TAG_OFFSET, pg->mach_num);
--
 -	return 0xe4;	/* sadly, this return will never be executed */
 +	return 0xe4;
  }
  
 diff -ru coco-orig/arm/cpu.c coco-new/arm/cpu.c
 --- a/arm/cpu.c	2011-11-27 17:29:53.000000000 -0500
-+++ b/arm/cpu.c	2026-12-30 19:44:47.159681911 -0500
++++ b/arm/cpu.c	2026-12-30 20:49:33.753077717 -0500
 @@ -24,6 +24,7 @@
  
  #define UDCCR           __REG(0x40600000)  /* UDC Control Register */
