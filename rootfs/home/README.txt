@@ -1,4 +1,4 @@
-Palm T3 Omarchy
+PalMarchy
 
 Tap the tile icon at top left
 or press Voice to open the menu.
@@ -17,10 +17,10 @@ Tap a terminal to type.
 Tap its right edge to scroll.
 In Files tap to select, then
 tap again to open. Tap the
-path to refresh. Use the menu
+path to refresh. Use Tools
 to copy, rename or delete.
 
 Notes saves to Notes/desk.txt.
-Choose Restart Palm before
+Use Tools > Restart Palm before
 removing the SD card. Restore
 your Palm OS backup after reset.

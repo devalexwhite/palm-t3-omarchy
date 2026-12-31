@@ -1,10 +1,10 @@
-APPLICATIONICONNAME ID 1000 "Omarchy"
+APPLICATIONICONNAME ID 1000 "PalMarchy"
 VERSION "0.1"
 ICON "icon.bmp"
 SMALLICON "small.bmp"
 ALERT ID 1000 WARNING
 BEGIN
- TITLE "Palm T3 Omarchy"
+ TITLE "PalMarchy"
  MESSAGE "Booting Linux ERASES Palm OS apps and data in RAM. You will need to reset and restore from backup. Have you backed up this T3?"
  BUTTONS "Cancel" "Boot Linux"
 END

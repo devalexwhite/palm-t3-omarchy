@@ -110,6 +110,21 @@ try:
     event("k", 1073741886, 1)
     event("k", 1073741886, 0)
     event("s", 1, 0)
+    tap(8, 8)
+    shot("launcher")
+    tap(260, 290)
+    shot("tools")
+    tap(36, 466)
+    tap(60, 290)
+    shot("themes")
+    tap(100, 355)
+    shot("forest")
+    tap(160, 290)
+    shot("demo")
+    shot("motion")
+    assert (b / "demo.png").read_bytes() != (b / "motion.png").read_bytes()
+    tap(160, 200)
+    shot("desktop-forest")
     tap(260, 300)
     tap(16, 403)
     time.sleep(2)
@@ -126,9 +141,13 @@ note = subprocess.check_output(
         "build/host/usr/bin/mtype",
         "-i",
         str(b / "test.img"),
-        "::/PalmT3Omarchy/home/Notes/desk.txt",
+        "::/PalMarchy/home/Notes/desk.txt",
     ]
 )
 assert note == Path("rootfs/home/Notes/desk.txt").read_bytes() + b"q", note
 assert "cmd 17 (" in log.read_text() and "cmd 24 (" in log.read_text()
-print("SD controller read and persistent note write passed")
+saved = subprocess.check_output(
+    ["build/host/usr/bin/mtype", "-i", str(b / "test.img"), "::/PalMarchy/home/.theme"]
+)
+assert saved.strip() == b"3", saved
+print("SD controller read, persistent note and theme writes passed")

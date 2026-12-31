@@ -116,7 +116,7 @@
 -  echo \#define LINUX_COMPILE_HOST \"`hostname | $UTS_TRUNCATE`\"
 +  echo \#define LINUX_COMPILE_TIME \"`LC_ALL=C LANG=C date -u -d @$SOURCE_DATE_EPOCH +%T`\"
 +  echo \#define LINUX_COMPILE_BY \"palm\"
-+  echo \#define LINUX_COMPILE_HOST \"omarchy\"
++  echo \#define LINUX_COMPILE_HOST \"palmarchy\"
  
 -  if [ -x /bin/dnsdomainname ]; then
 +  if false; then

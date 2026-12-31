@@ -12,7 +12,7 @@ import struct
 from pathlib import Path
 
 b = Path("build")
-prc = Path("dist/PalmT3Omarchy.prc").read_bytes()
+prc = Path("dist/PalMarchy.prc").read_bytes()
 (count,) = struct.unpack_from(">H", prc, 76)
 resources = [struct.unpack_from(">4sHI", prc, 78 + 10 * i) for i in range(count)]
 arm = next(
@@ -20,8 +20,8 @@ arm = next(
     for i, (t, n, off) in enumerate(resources)
     if t == b"armc" and n == 0
 )
-kernel = (b / "sd/PalmT3Omarchy/boot/zImage").read_bytes()
-rd = (b / "sd/PalmT3Omarchy/boot/initramfs.gz").read_bytes()
+kernel = (b / "sd/PalMarchy/boot/zImage").read_bytes()
+rd = (b / "sd/PalMarchy/boot/initramfs.gz").read_bytes()
 cmd = b"console=tty0 console=ttyS3,115200n8 loglevel=6 rdinit=/init\0"
 
 # Real Tungsten T3 Palm OS page table: 64 MiB SDRAM at 0xA0000000 mapped to VA 0x00000000.
